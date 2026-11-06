@@ -12,16 +12,24 @@ export class CategoriesService {
     private readonly categoryRepo: Repository<Category>,
   ) { }
 
+  /** 🆕 Tạo danh mục mới */
   async create(dto: CreateCategoryDto): Promise<Category> {
+
     const category = this.categoryRepo.create({
-      category_name: dto.category_name,
-      description: dto.description,
+      categoryName: dto.categoryName,
+
+      description: dto.description?.trim() || null,
     });
 
-    if (dto.parent_category_id) {
-      const parent = await this.categoryRepo.findOneBy({ category_id: dto.parent_category_id });
+    // Nếu có parent_category_id -> liên kết danh mục cha
+    if (dto.parentCategoryId) {
+      const parent = await this.categoryRepo.findOne({
+        where: { categoryId: dto.parentCategoryId },
+      });
       if (!parent) {
-        throw new NotFoundException('Parent category not found');
+        throw new NotFoundException(
+          `Parent category ID ${dto.parentCategoryId} không tồn tại.`,
+        );
       }
       category.parent = parent;
     }
@@ -29,38 +37,61 @@ export class CategoriesService {
     return this.categoryRepo.save(category);
   }
 
+  /** 📜 Lấy toàn bộ danh mục */
   async findAll(): Promise<Category[]> {
     return this.categoryRepo.find({
-      relations: ['parent', 'children'],
+      relations: ['parent', 'children', 'products'],
+      order: { categoryName: 'ASC' },
     });
   }
 
+  /** 🔍 Lấy chi tiết một danh mục */
   async findOne(id: number): Promise<Category> {
     const category = await this.categoryRepo.findOne({
-      where: { category_id: id },
+      where: { categoryId: id },
       relations: ['parent', 'children'],
     });
     if (!category) {
-      throw new NotFoundException('Category not found');
+      throw new NotFoundException(`Category ID ${id} không tồn tại.`);
     }
     return category;
   }
 
+  /** ✏️ Cập nhật danh mục */
   async update(id: number, dto: UpdateCategoryDto): Promise<Category> {
     const category = await this.findOne(id);
 
-    if (dto.category_name !== undefined) category.category_name = dto.category_name;
-    if (dto.description !== undefined) category.description = dto.description;
+    if (dto.categoryName !== undefined)
+      category.categoryName = dto.categoryName;
+    if (dto.description !== undefined)
+      category.description = dto.description;
 
-    if (dto.parent_category_id !== undefined) {
-      const parent = await this.categoryRepo.findOneBy({ category_id: dto.parent_category_id });
-      if (!parent) throw new NotFoundException('Parent category not found');
-      category.parent = parent;
+    if (dto.parentCategoryId !== undefined) {
+      if (dto.parentCategoryId === null) {
+        category.parent = null;
+      } else {
+        const parent = await this.categoryRepo.findOne({
+          where: { categoryId: dto.parentCategoryId },
+        });
+        if (!parent)
+          throw new NotFoundException(
+            `Parent category ID ${dto.parentCategoryId} không tồn tại.`,
+          );
+        category.parent = parent;
+      }
     }
 
     return this.categoryRepo.save(category);
   }
+  async partialUpdate(id: number, dto: Partial<UpdateCategoryDto>): Promise<Category> {
+    const cat = await this.categoryRepo.findOne({ where: { categoryId: id } });
+    if (!cat) throw new NotFoundException();
 
+    this.categoryRepo.merge(cat, dto);
+    return this.categoryRepo.save(cat);
+  }
+
+  /** 🗑️ Xoá danh mục */
   async remove(id: number): Promise<void> {
     const category = await this.findOne(id);
     await this.categoryRepo.remove(category);

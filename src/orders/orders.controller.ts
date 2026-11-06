@@ -1,46 +1,171 @@
+// orders.controller.ts
 import {
   Controller,
   Post,
   Body,
   Get,
   Param,
-  Put,
   Delete,
+  Patch,
+  NotFoundException,
+  BadRequestException,
+  ParseIntPipe,
+  Query,
+  Req,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { Order } from './entities/order.entity';
 import { Public } from '../auth/public.decorator';
+import { CreateOrderDto } from './dto/create-order.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import type { Request } from 'express';
+import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) { }
+  @Get('overview')
+  getOverview() {
+    return this.ordersService.getOverview();
+  }
+
+  @Get('revenue')
+  getRevenue(@Query('from') from: string, @Query('to') to: string) {
+    return this.ordersService.revenueByDate(from, to);
+  }
+  @Get('price-chart')
+  async getPriceChart(
+    @Query('from') from: string,
+    @Query('to') to: string,
+  ) {
+    const data = await this.ordersService.priceChart(from, to);
+
+    return {
+      success: true,
+      data,
+    };
+  }
+  @Get("profit-by-product")
+  getProfitByProduct(
+    @Query("from") from: string,
+    @Query("to") to: string
+  ) {
+    return this.ordersService.profitByProduct(from, to);
+  }
+  @Get('status')
+  getStatusStatistics() {
+    return this.ordersService.orderByStatus();
+  }
+
+  @Get('payment-method')
+  getPaymentMethod() {
+    return this.ordersService.paymentMethodStats();
+  }
   @Public()
   @Post()
-  async create(@Body() body: any): Promise<Order> {
-    return this.ordersService.create(body);
+  create(
+    @Body() body: CreateOrderDto,
+  ) {
+    return this.ordersService.create(
+      body,
+    );
   }
+
 
   @Get()
-  async findAll(): Promise<Order[]> {
-    return this.ordersService.findAll();
+  async getOrders(@Query() query: GetOrdersQueryDto) {
+    const result = await this.ordersService.findAllPaginated(
+      query.page,
+      query.limit,
+      {
+        status: query.status,
+        paymentStatus: query.payment_status,
+        fromDate: query.from_date,
+        toDate: query.to_date,
+        minTotal: query.min_total,
+        maxTotal: query.max_total,
+        q: query.q,
+      },
+    );
+
+    return {
+      success: result.success,
+      data: result.data,
+      meta: result.meta,
+    };
   }
 
+
+  // ====== LẤY ORDER THEO ID (INT THUẦN) ======
   @Get(':id')
-  async findOne(@Param('id') id: number): Promise<Order> {
-    return this.ordersService.findOne(+id);
+  async findOne(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<Order> {
+    return this.ordersService.findOne(id);
   }
 
-  @Put(':id/status')
-  async updateStatus(
-    @Param('id') id: number,
-    @Body() body: { status: string },
-  ): Promise<Order> {
-    return this.ordersService.updateStatus(+id, body.status);
+  // ====== 🔥 API CHO MOMO (orderCode dạng: 186_1766...) ======
+  @Public()
+  @Get('by-code/:code')
+  async findByCode(@Param('code') code: string): Promise<Order> {
+    // code = "186_1766396065561"
+    const realOrderId = Number(code.split('_')[0]);
+
+    if (!Number.isInteger(realOrderId)) {
+      throw new BadRequestException('Invalid order code');
+    }
+
+    const order = await this.ordersService.findOne(realOrderId);
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    return order;
+  }
+
+  @Patch(':id/status')
+  updateStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdateOrderStatusDto,
+    @Req() req: Request,
+  ) {
+    return this.ordersService.updateStatus(id, body.status, body.adminId, req);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: number): Promise<{ message: string }> {
-    await this.ordersService.remove(+id);
+  async remove(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<{ message: string }> {
+    await this.ordersService.remove(id);
     return { message: 'Order deleted successfully' };
+  }
+
+  @Public()
+  @Get(':id/status')
+  async getStatus(
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const order = await this.ordersService.findOne(id);
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    return {
+      orderId: order.orderId,
+      paymentStatus: order.paymentStatus,
+    };
+  }
+  @Post("confirm/:id")
+  async confirmOrder(
+    @Param("id") id: number,
+    @Body("items") items: any[]
+  ) {
+    return this.ordersService.confirmOrder(Number(id), items);
+  }
+  @Get("batches/:variantId")
+  getBatches(@Param("variantId") variantId: number) {
+    return this.ordersService.getAvailableBatches(Number(variantId));
   }
 }

@@ -1,19 +1,70 @@
+// src/main.ts
 import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import 'dotenv/config';
-import "reflect-metadata";
-
+import 'reflect-metadata';
+import { join } from 'path';
 
 async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  const app = await NestFactory.create(AppModule);
-  app.enableCors({
-    origin: ['https://kidoedu.edu.vn', 'http://localhost:8082', 'http://localhost:3000', 'https://www.kidoedu.edu.vn', 'https://kidoedu.vn'],
-    methods: 'GET,POST,PUT,DELETE,OPTIONS',
-    allowedHeaders: 'Origin,X-Requested-With,Content-Type,Accept,Authorization',
-    credentials: true,
+  // 👉 Trust proxy (BẮT BUỘC khi dùng Nginx + HTTPS)
+  app.set('trust proxy', 1);
+
+  // 👉 Serve static uploads
+  app.useStaticAssets(join(process.cwd(), 'public', 'uploads'), {
+    prefix: '/uploads',
   });
-  await app.listen(3000, '127.0.0.1');
 
+  // 👉 Validation global
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: false,
+      forbidNonWhitelisted: false,
+    }),
+  );
+
+  // ================================
+  // 🔐 CORS FULL OPTION
+  // ================================
+  const whitelist = [
+    'https://kidoedu.edu.vn',
+    'https://www.kidoedu.edu.vn',
+    'https://teacher.kidoedu.vn',
+    'https://kidoedu.vn',
+    'https://www.kidoedu.vn',
+    'http://localhost:3002',
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:3003',
+  ];
+
+  app.enableCors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+
+      if (whitelist.includes(origin)) {
+        return callback(null, true);
+      }
+
+      console.error('❌ Blocked by CORS:', origin);
+      return callback(new Error('Not allowed by CORS'));
+    },
+
+    credentials: true,
+
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+
+    maxAge: 86400,
+  });
+
+
+  const port = process.env.PORT || 3006;
+  await app.listen(port, '0.0.0.0');
+
+  console.log(`🚀 BE running on port ${port}`);
 }
 bootstrap();

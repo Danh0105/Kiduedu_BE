@@ -1,49 +1,140 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import * as Joi from 'joi';
+
+import { SearchModule } from './search/search.module';
+import { MomoModule } from './momo/momo.module';
+import { StatisticsModule } from './statistics/statistics.module';
+import { CartModule } from './cart/cart.module';
+import { PromotionsModule } from './promotions/promotions.module';
+/* import { OrdersModule } from './orders/order.module';
+ */import { CategoriesModule } from './categories/category.module';
+import { ProductModule } from './products/product.module';
+import { AuthModule } from './auth/auth.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { AuthModule } from './auth/auth.module';
-import { ProductModule } from './products/product.module';
-import { CategoriesModule } from './categories/category.module';
+import { PolicyModule } from './policy/policy.module';
+import { CustomerServiceModule } from './customer-service/customer-service.module';
+import { FeedbackModule } from './feedback/feedback.module';
 import { OrdersModule } from './orders/order.module';
-import { PromotionsModule } from './promotions/promotions.module';
-import { CartModule } from './cart/cart.module';
-import { StatisticsModule } from './statistics/statistics.module';
-import { ConfigModule } from '@nestjs/config';
-/* import { OpenaiModule } from './gpt/openai.module';
- */import { MomoModule } from './momo/momo.module';
-import { SearchModule } from './search/search.module';
+import { BannerModule } from './banners/banner.module';
+import { ChatbotModule } from './chatbot/chatbot.module';
+import { VnpayModule } from './vnpay/vnpay.module';
+import { InqBillModule } from './viettinbank/inq-bill/inq-bill.module';
+import { NotifyBillModule } from './viettinbank/notify-bill/notify-bill.module';
+import { VietQrModule } from './viettinbank/vietqr/vietqr.module';
+import { ParticipantsModule } from './participants/participants.module';
+import { TtsModule } from './tts/tts.module';
+import { AdminActivityModule } from './admin/admin-activity.module';
+import { TrackingModule } from './tracking/tracking.module';
+import { CacheModule } from '@nestjs/cache-manager';
+import * as redisStore from 'cache-manager-redis-store';
+import { Warehouse } from './warehouse/warehouse.entity';
+import { WarehouseModule } from './warehouse/warehouse.module';
+import { InventoryDailySnapshotModule } from './inventory-daily-snapshot/inventory-daily-snapshot.module';
+import { InventoryTransactionModule } from './inventory-transactions/inventory-transaction.module';
+import { InventoryTransferModule } from './inventory-transfer/inventory-transfer.module';
+import { InventoryIssueModule } from './inventory-issues/inventory-issue.module';
+import { InventoryReceiptModule } from './inventory-receipt/inventory-receipt.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { SupplierModule } from './supplier/supplier.module';
+import { ProductVariant } from './product-variant/entities/product-variant.entity';
+import { CreateProductVariantPriceDto } from './product-variant-price/dto/create-product-variant-price.dto';
+import { ProductVariantModule } from './product-variant/product-variant.module';
 @Module({
   imports: [
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      host: process.env.POSTGRES_HOST,
-      port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
-      username: process.env.POSTGRES_USER,
-      password: process.env.POSTGRES_PASSWORD,
-      database: process.env.POSTGRES_DB ,
-      autoLoadEntities: true,
-      synchronize: true,
-      migrations: ['dist/migrations/*.js'],
+    CacheModule.register({
+      store: redisStore,
+      host: 'localhost',
+      port: 6379,
+      ttl: 60, // cache 60s
+      max: 100,
     }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: ['.env'],
+      validationSchema: Joi.object({
+        POSTGRES_HOST: Joi.string().required(),
+        POSTGRES_PORT: Joi.number().default(5432),
+        POSTGRES_USER: Joi.string().required(),
+        POSTGRES_PASSWORD: Joi.string().required(),
+        POSTGRES_DB: Joi.string().required(),
+        REDIS_HOST: Joi.string().default('127.0.0.1'),
+        REDIS_PORT: Joi.number().default(6379),
+
+        NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
+      }),
+    }),
+
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (cfg: ConfigService) => {
+        const isProd = cfg.get<'development' | 'production' | 'test'>('NODE_ENV') === 'production';
+        return {
+          type: 'postgres',
+          host: cfg.get<string>('POSTGRES_HOST', '127.0.0.1'),
+          port: Number(cfg.get<string>('POSTGRES_PORT', '5432')),
+          username: cfg.get<string>('POSTGRES_USER', 'postgres'),
+          password: cfg.get<string>('POSTGRES_PASSWORD', 'postgres'),
+          database: cfg.get<string>('POSTGRES_DB', 'nestjs_db'),
+
+          keepConnectionAlive: true,
+          extra: {
+            application_name: 'nestjs-app',
+            keepAlive: true,
+            connectionTimeoutMillis: 10000,
+            idleTimeoutMillis: 30000,
+            max: 10,
+          },
+          ssl: { rejectUnauthorized: false },
+          autoLoadEntities: true,
+          synchronize: false,
+          dropSchema: false,
+          retryAttempts: 10,
+          retryDelay: 2000,
+          logging: isProd ? ['error'] : ['error', 'warn'],
+          migrations: ['dist/migrations/*.js'],
+
+        };
+      },
+    }),
+
     AuthModule,
     ProductModule,
     CategoriesModule,
-    OrdersModule,
+    /*     OrdersModule,
+     */
     PromotionsModule,
     CartModule,
     StatisticsModule,
-    /*  OpenaiModule, */
+    FeedbackModule,
     MomoModule,
+    VnpayModule,
+    InqBillModule,
     SearchModule,
-    ConfigModule.forRoot({
-      isGlobal: true,
-      envFilePath: ['.env'], // đảm bảo .env nằm cùng thư mục khi pm2 start
-    }),
+    PolicyModule,
+    CustomerServiceModule,
+    OrdersModule,
+    BannerModule,
+    ChatbotModule,
+    NotifyBillModule,
+    VietQrModule,
+    ParticipantsModule,
+    TtsModule,
+    AdminActivityModule,
+    TrackingModule,
+    WarehouseModule,
+    InventoryModule,
+    InventoryReceiptModule,
+    InventoryIssueModule,
+    InventoryTransferModule,
+    InventoryTransactionModule,
+    InventoryDailySnapshotModule,
+    SupplierModule,
+    ProductVariantModule
   ],
   controllers: [AppController],
   providers: [AppService],
-
 })
 export class AppModule { }
-

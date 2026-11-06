@@ -1,38 +1,45 @@
 // src/data-source.ts
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
-import type { DataSourceOptions } from 'typeorm';
 import path from 'path';
 
-const ROOT = process.cwd();
-const SRC = path.join(ROOT, 'src');
-const DIST = path.join(ROOT, 'dist');
+const isProd = process.env.NODE_ENV === 'production';
 
-const env = (k: string, d?: string) => (process.env[k] ?? d) as string | undefined;
-const envNum = (k: string, d: number) => Number(process.env[k] ?? d);
-const envBool = (k: string, d = false) =>
-  (process.env[k]?.toLowerCase() ?? '').match(/^(1|true|yes|y)$/) ? true : d;
+// Globs cho DEV (ts) và PROD (js)
+const entities = isProd
+  ? [path.resolve(__dirname, '**/*.entity.js')]
+  : [path.resolve(__dirname, '**/*.entity.ts')];
 
-const isProd = env('NODE_ENV', 'development') === 'production';
-const databaseUrl = env('DATABASE_URL');
+const migrations = isProd
+  ? [path.resolve(__dirname, 'migrations/*.js')]
+  : [path.resolve(__dirname, 'migrations/*.ts')];
 
-const options: DataSourceOptions = {
+export default new DataSource({
   type: 'postgres',
-  schema: env('DB_SCHEMA', 'public'),
-  synchronize: false,
-  logging: envBool('DB_LOGGING', !isProd),
-  migrationsTableName: env('DB_MIGRATIONS_TABLE', 'typeorm_migrations'),
-  entities: [path.join(SRC, '**/*.entity.{ts,js}'), path.join(DIST, '**/*.entity.js')],
-  migrations: [path.join(SRC, 'migrations/*.{ts,js}'), path.join(DIST, 'migrations/*.js')],
-  ...(databaseUrl
-    ? { url: databaseUrl }
-    : {
-        host: env('DB_HOST', 'localhost'),
-        port: envNum('DB_PORT', 5432),
-        username: env('DB_USER', 'postgres'),
-        password: env('DB_PASS', 'postgres'),
-        database: env('DB_NAME', 'kido'),
-      }),
-};
+  host: process.env.POSTGRES_HOST ?? '127.0.0.1',
+  port: Number(process.env.POSTGRES_PORT ?? 5432),
+  username: process.env.POSTGRES_USER ?? 'postgres',
+  password: process.env.POSTGRES_PASSWORD ?? 'postgres',
+  database: process.env.POSTGRES_DB ?? 'postgres',
 
-export default new DataSource(options); // ❗ chỉ 1 export duy nhất
+  // Dùng migration → để false trong prod
+  synchronize: false,
+  dropSchema: false,
+  // Bật log khi dev, prod chỉ error (giảm noise)
+  logging: isProd ? ['error'] : ['error', 'warn'],
+
+  entities,
+  migrations,
+
+  // Tùy chọn ổn định kết nối (node-postgres)
+  extra: {
+    application_name: 'nestjs-app',
+    keepAlive: true,
+    connectionTimeoutMillis: 10000,
+    idleTimeoutMillis: 30000,
+    max: 10,
+  },
+
+  // Nếu Postgres local không bật SSL
+  ssl: false,
+});
