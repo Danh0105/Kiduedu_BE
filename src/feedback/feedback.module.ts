@@ -5,8 +5,8 @@ import { FeedbackService } from './feedback.service';
 import { FeedbackController } from './feedback.controller';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Feedback])],
-    controllers: [FeedbackController],
-    providers: [FeedbackService],
+  imports: [TypeOrmModule.forFeature([Feedback])],
+  controllers: [FeedbackController],
+  providers: [FeedbackService],
 })
-export class FeedbackModule { }
+export class FeedbackModule {}

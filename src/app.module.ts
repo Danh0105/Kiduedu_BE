@@ -1,3 +1,4 @@
+import { DATABASE_ENTITIES } from './database/entities';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,7 +10,7 @@ import { StatisticsModule } from './statistics/statistics.module';
 import { CartModule } from './cart/cart.module';
 import { PromotionsModule } from './promotions/promotions.module';
 /* import { OrdersModule } from './orders/order.module';
- */import { CategoriesModule } from './categories/category.module';
+ */ import { CategoriesModule } from './categories/category.module';
 import { ProductModule } from './products/product.module';
 import { AuthModule } from './auth/auth.module';
 import { AppController } from './app.controller';
@@ -29,7 +30,7 @@ import { TtsModule } from './tts/tts.module';
 import { AdminActivityModule } from './admin/admin-activity.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { CacheModule } from '@nestjs/cache-manager';
-import * as redisStore from 'cache-manager-redis-store';
+import KeyvRedis from '@keyv/redis';
 import { Warehouse } from './warehouse/warehouse.entity';
 import { WarehouseModule } from './warehouse/warehouse.module';
 import { InventoryDailySnapshotModule } from './inventory-daily-snapshot/inventory-daily-snapshot.module';
@@ -39,17 +40,22 @@ import { InventoryIssueModule } from './inventory-issues/inventory-issue.module'
 import { InventoryReceiptModule } from './inventory-receipt/inventory-receipt.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { SupplierModule } from './supplier/supplier.module';
-import { ProductVariant } from './product-variant/entities/product-variant.entity';
-import { CreateProductVariantPriceDto } from './product-variant-price/dto/create-product-variant-price.dto';
 import { ProductVariantModule } from './product-variant/product-variant.module';
 @Module({
   imports: [
-    CacheModule.register({
-      store: redisStore,
-      host: 'localhost',
-      port: 6379,
-      ttl: 60, // cache 60s
-      max: 100,
+    CacheModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (cfg: ConfigService) => ({
+        stores: [
+          new KeyvRedis({
+            socket: {
+              host: cfg.get<string>('REDIS_HOST', '127.0.0.1'),
+              port: Number(cfg.get('REDIS_PORT', 6379)),
+            },
+          }),
+        ],
+        ttl: 60_000,
+      }),
     }),
     ConfigModule.forRoot({
       isGlobal: true,
@@ -64,7 +70,7 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
         REDIS_PORT: Joi.number().default(6379),
 
         NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
-      }),
+      }).prefs({ allowUnknown: true, abortEarly: false }),
     }),
 
     TypeOrmModule.forRootAsync({
@@ -87,7 +93,11 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
             idleTimeoutMillis: 30000,
             max: 10,
           },
-          ssl: { rejectUnauthorized: false },
+          ssl:
+            cfg.get<string>('POSTGRES_SSL', isProd ? 'true' : 'false') === 'true'
+              ? { rejectUnauthorized: true }
+              : false,
+          entities: DATABASE_ENTITIES,
           autoLoadEntities: true,
           synchronize: false,
           dropSchema: false,
@@ -95,7 +105,6 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
           retryDelay: 2000,
           logging: isProd ? ['error'] : ['error', 'warn'],
           migrations: ['dist/migrations/*.js'],
-
         };
       },
     }),
@@ -132,9 +141,9 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
     InventoryTransactionModule,
     InventoryDailySnapshotModule,
     SupplierModule,
-    ProductVariantModule
+    ProductVariantModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule {}

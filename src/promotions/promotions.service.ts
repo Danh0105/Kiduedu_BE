@@ -21,7 +21,7 @@ export class PromotionsService {
     private readonly applicabilityRepo: Repository<PromotionApplicability>,
 
     private readonly bannerService: PromotionBannerService,
-  ) { }
+  ) {}
 
   /* ================= PROMOTION ================= */
 
@@ -39,7 +39,10 @@ export class PromotionsService {
 
     return this.promotionRepo.find({
       where,
-      relations: ['applicability', 'applicability.product', 'applicability.product.images', 'applicability.product.variants', 'applicability.product.variants.prices', 'banners'],
+      relations: {
+        applicability: { product: { images: true, variants: { prices: true } } },
+        banners: true,
+      },
       order: { startDate: 'DESC' },
     });
   }
@@ -110,7 +113,7 @@ export class PromotionsService {
   async findOne(id: number): Promise<Promotion> {
     const promo = await this.promotionRepo.findOne({
       where: { id },
-      relations: ['applicability'],
+      relations: { applicability: true },
     });
     if (!promo) throw new NotFoundException('Promotion not found');
     return promo;
@@ -127,11 +130,8 @@ export class PromotionsService {
     return this.promotionRepo.save(promo);
   }
 
-
   async remove(id: number): Promise<void> {
-
-    const oldBanners =
-      await this.bannerService.getByPromotion(id);
+    const oldBanners = await this.bannerService.getByPromotion(id);
 
     for (const oldBanner of oldBanners) {
       if (oldBanner.imageUrl) {
@@ -149,14 +149,9 @@ export class PromotionsService {
           await fs.promises.unlink(absolutePath);
           console.log('Đã xoá file:', filename);
         } catch (error) {
-          console.log(
-            'Không xoá được file (có thể không tồn tại):',
-            absolutePath,
-          );
+          console.log('Không xoá được file (có thể không tồn tại):', absolutePath);
         }
       }
-
-
     }
     const promo = await this.findOne(id);
     await this.promotionRepo.remove(promo);
@@ -169,15 +164,11 @@ export class PromotionsService {
 
     return this.applicabilityRepo.find({
       where: { promotion: { id: promotionId } },
-      relations: ['product', 'category'],
+      relations: { product: true, category: true },
     });
   }
 
-  async addApplicability(
-    promotionId: number,
-    productId?: number,
-    categoryId?: number,
-  ) {
+  async addApplicability(promotionId: number, productId?: number, categoryId?: number) {
     if (!!productId === !!categoryId) {
       throw new BadRequestException('Chỉ được chọn product hoặc category');
     }
@@ -208,15 +199,10 @@ export class PromotionsService {
       category: categoryId ? { categoryId: categoryId } : null,
     } as Partial<PromotionApplicability>);
 
-
     return this.applicabilityRepo.save(applicability);
   }
 
-
-  async removeApplicability(
-    promotionId: number,
-    applicabilityId: number,
-  ) {
+  async removeApplicability(promotionId: number, applicabilityId: number) {
     const applicability = await this.applicabilityRepo.findOne({
       where: {
         id: applicabilityId,
@@ -245,7 +231,7 @@ export class PromotionsService {
   }
 
   async createVoucher(data: Partial<Promotion>) {
-    const { id, code, usageLimit, } = data;
+    const { id, code, usageLimit } = data;
 
     if (!id) {
       throw new BadRequestException('Thiếu promotionId');
@@ -282,8 +268,6 @@ export class PromotionsService {
     return this.promotionRepo.save(promotion);
   }
 
-
-
   async applyVoucher(code: string, orderTotal: number) {
     const voucher = await this.promotionRepo.findOne({
       where: {
@@ -314,6 +298,4 @@ export class PromotionsService {
 
     return voucher;
   }
-
-
 }

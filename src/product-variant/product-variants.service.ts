@@ -7,96 +7,96 @@ import { CreateProductVariantDto } from './dto/create-product-variant.dto';
 import { UpdateProductVariantDto } from './dto/update-product-variant.dto';
 
 const PRICE_TYPES = {
-    PRIORITY: 'promo', // giá được ưu tiên nếu cùng thời điểm (vd: khuyến mãi)
-    FALLBACK: 'base',  // giá nền nếu không có promo
+  PRIORITY: 'promo', // giá được ưu tiên nếu cùng thời điểm (vd: khuyến mãi)
+  FALLBACK: 'base', // giá nền nếu không có promo
 };
 
 /** Kiểu SpecItem dùng để chuẩn hoá dữ liệu trả về cho FE */
 type SpecItem = {
-    key: string;
-    label: string;
-    value: string;
-    unit?: string | null;
-    type?: 'text' | 'number' | 'boolean';
-    group?: string | null;
-    note?: string | null;
-    order?: number;
+  key: string;
+  label: string;
+  value: string;
+  unit?: string | null;
+  type?: 'text' | 'number' | 'boolean';
+  group?: string | null;
+  note?: string | null;
+  order?: number;
 };
 
 /** Chuẩn hoá specs về mảng SpecItem[] an toàn */
 function toSpecArray(input: any): SpecItem[] {
-    if (!input) return [];
-    if (Array.isArray(input)) {
-        // lọc phần tử rỗng/null và ép kiểu lỏng
-        return (input as any[]).filter(Boolean) as SpecItem[];
-    }
-    // nếu lỡ lưu object {} thì convert thành []
-    if (typeof input === 'object') return [];
-    return [];
+  if (!input) return [];
+  if (Array.isArray(input)) {
+    // lọc phần tử rỗng/null và ép kiểu lỏng
+    return input.filter(Boolean) as SpecItem[];
+  }
+  // nếu lỡ lưu object {} thì convert thành []
+  if (typeof input === 'object') return [];
+  return [];
 }
 
 /** Sắp xếp specs theo order tăng dần (mặc định 0) */
 function sortSpecs(specs: SpecItem[]): SpecItem[] {
-    return [...specs].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
+  return [...specs].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
 }
 
 @Injectable()
 export class ProductVariantsService {
-    constructor(
-        @InjectRepository(ProductVariant)
-        private readonly variantsRepo: Repository<ProductVariant>,
-    ) { }
+  constructor(
+    @InjectRepository(ProductVariant)
+    private readonly variantsRepo: Repository<ProductVariant>,
+  ) {}
 
-    private baseQB(productId: number): SelectQueryBuilder<ProductVariant> {
-        return this.variantsRepo
-            .createQueryBuilder('v')
-            .where('v.productId = :productId', { productId });
+  private baseQB(productId: number): SelectQueryBuilder<ProductVariant> {
+    return this.variantsRepo
+      .createQueryBuilder('v')
+      .where('v.productId = :productId', { productId });
+  }
+
+  /** Lấy specs ở cấp Product để fallback khi variant chưa có specs */
+  /** Lấy specs ở cấp Product để fallback khi variant chưa có specs */
+  private async getProductSpecs(productId: number): Promise<SpecItem[]> {
+    // Hiện tại không dùng specs ở cấp Product nữa → fallback rỗng
+    return [];
+  }
+
+  // ⚙️ LẤY DANH SÁCH BIẾN THỂ (kèm giá & thuộc tính & specs)
+  async list(productId: number, q: ListVariantsQuery) {
+    const page = Number(q.page ?? 1);
+    const limit = Number(q.limit ?? 20);
+    const offset = (page - 1) * limit;
+
+    let qb = this.baseQB(productId);
+    if (q.status !== undefined) qb = qb.andWhere('v.status = :status', { status: q.status });
+    if (q.search) {
+      qb = qb.andWhere('(v.variantName ILIKE :kw OR v.sku ILIKE :kw)', { kw: `%${q.search}%` });
     }
 
-    /** Lấy specs ở cấp Product để fallback khi variant chưa có specs */
-    /** Lấy specs ở cấp Product để fallback khi variant chưa có specs */
-    private async getProductSpecs(productId: number): Promise<SpecItem[]> {
-        // Hiện tại không dùng specs ở cấp Product nữa → fallback rỗng
-        return [];
-    }
+    const [entities, total] = await qb
+      .orderBy('v.variantId', 'ASC')
+      .offset(offset)
+      .limit(limit)
+      .getManyAndCount();
 
-    // ⚙️ LẤY DANH SÁCH BIẾN THỂ (kèm giá & thuộc tính & specs)
-    async list(productId: number, q: ListVariantsQuery) {
-        const page = Number(q.page ?? 1);
-        const limit = Number(q.limit ?? 20);
-        const offset = (page - 1) * limit;
+    // 🔁 chuẩn hoá specs & attributes
+    const productSpecsFallback = await this.getProductSpecs(productId);
 
-        let qb = this.baseQB(productId);
-        if (q.status !== undefined) qb = qb.andWhere('v.status = :status', { status: q.status });
-        if (q.search) {
-            qb = qb.andWhere('(v.variantName ILIKE :kw OR v.sku ILIKE :kw)', { kw: `%${q.search}%` });
-        }
+    const items = entities.map((v) => {
+      const variantSpecs = sortSpecs(toSpecArray((v as any).specs));
+      const normalizedSpecs = variantSpecs.length > 0 ? variantSpecs : productSpecsFallback;
 
-        const [entities, total] = await qb
-            .orderBy('v.variantId', 'ASC')
-            .offset(offset)
-            .limit(limit)
-            .getManyAndCount();
+      return {
+        ...v,
+        attributes: v.specs ?? {},
+        specs: normalizedSpecs, // <-- đảm bảo luôn có mảng specs hợp lệ
+      };
+    });
 
-        // 🔁 chuẩn hoá specs & attributes
-        const productSpecsFallback = await this.getProductSpecs(productId);
-
-        const items = entities.map((v) => {
-            const variantSpecs = sortSpecs(toSpecArray((v as any).specs));
-            const normalizedSpecs = variantSpecs.length > 0 ? variantSpecs : productSpecsFallback;
-
-            return {
-                ...v,
-                attributes: v.specs ?? {},
-                specs: normalizedSpecs, // <-- đảm bảo luôn có mảng specs hợp lệ
-            };
-        });
-
-        // 💰 Lồng giá hiện hành (tuỳ chọn)
-        if (q.withPrice === 'true' && items.length > 0) {
-            const variantIds = items.map((v) => v.variantId);
-            const rows = await this.variantsRepo.query(
-                `
+    // 💰 Lồng giá hiện hành (tuỳ chọn)
+    if (q.withPrice === 'true' && items.length > 0) {
+      const variantIds = items.map((v) => v.variantId);
+      const rows = await this.variantsRepo.query(
+        `
         WITH cur AS (
           SELECT p.variant_id, p.price, p.price_type, p.currency_code, p.start_at
           FROM public.product_variant_prices p
@@ -120,47 +120,50 @@ export class ProductVariantsService {
         FROM ranked
         WHERE rn = 1;
         `,
-                [variantIds],
-            );
+        [variantIds],
+      );
 
-            const priceMap = new Map<number, { price: number; price_type: string; currency_code: string }>();
-            rows.forEach((r: any) =>
-                priceMap.set(Number(r.variant_id), {
-                    price: Number(r.price),
-                    price_type: r.price_type,
-                    currency_code: r.currency_code,
-                }),
-            );
+      const priceMap = new Map<
+        number,
+        { price: number; price_type: string; currency_code: string }
+      >();
+      rows.forEach((r: any) =>
+        priceMap.set(Number(r.variant_id), {
+          price: Number(r.price),
+          price_type: r.price_type,
+          currency_code: r.currency_code,
+        }),
+      );
 
-            items.forEach((it) => {
-                const m = priceMap.get(it.variantId);
-                (it as any).currentPrice = m?.price ?? null;
-                (it as any).currentPriceType = m?.price_type ?? null;
-                (it as any).currency = m?.currency_code ?? 'VND';
-            });
-        }
-
-        return { page, limit, total, items };
+      items.forEach((it) => {
+        const m = priceMap.get(it.variantId);
+        (it as any).currentPrice = m?.price ?? null;
+        (it as any).currentPriceType = m?.price_type ?? null;
+        (it as any).currency = m?.currency_code ?? 'VND';
+      });
     }
 
-    // ⚙️ LẤY 1 VARIANT (kèm thuộc tính + giá + specs)
-    async findOne(productId: number, variantId: number) {
-        const variant = await this.variantsRepo
-            .createQueryBuilder('v')
-            .where('v.productId = :productId', { productId })
-            .andWhere('v.variantId = :variantId', { variantId })
-            .getOne();
+    return { page, limit, total, items };
+  }
 
-        if (!variant) throw new NotFoundException('Variant not found');
+  // ⚙️ LẤY 1 VARIANT (kèm thuộc tính + giá + specs)
+  async findOne(productId: number, variantId: number) {
+    const variant = await this.variantsRepo
+      .createQueryBuilder('v')
+      .where('v.productId = :productId', { productId })
+      .andWhere('v.variantId = :variantId', { variantId })
+      .getOne();
 
-        // 💡 chuẩn hoá specs + fallback
-        const variantSpecs = sortSpecs(toSpecArray((variant as any).specs));
-        const productSpecsFallback =
-            variantSpecs.length > 0 ? [] : await this.getProductSpecs(productId);
+    if (!variant) throw new NotFoundException('Variant not found');
 
-        // Giá hiện hành (giống list)
-        const priceRows = await this.variantsRepo.query(
-            `
+    // 💡 chuẩn hoá specs + fallback
+    const variantSpecs = sortSpecs(toSpecArray((variant as any).specs));
+    const productSpecsFallback =
+      variantSpecs.length > 0 ? [] : await this.getProductSpecs(productId);
+
+    // Giá hiện hành (giống list)
+    const priceRows = await this.variantsRepo.query(
+      `
       WITH cur AS (
         SELECT p.variant_id, p.price, p.price_type, p.currency_code, p.start_at
         FROM public.product_variant_prices p
@@ -184,47 +187,48 @@ export class ProductVariantsService {
       FROM ranked
       WHERE rn = 1;
       `,
-            [variantId],
-        );
-        const price = priceRows?.[0];
+      [variantId],
+    );
+    const price = priceRows?.[0];
 
-        return {
-            ...variant,
-            attributes: variant.specs ?? {},
-            specs: variantSpecs.length > 0 ? variantSpecs : productSpecsFallback,
-            currentPrice: price ? Number(price.price) : null,
-            currentPriceType: price?.price_type ?? null,
-            currency: price?.currency_code ?? 'VND',
-        };
-    }
+    return {
+      ...variant,
+      attributes: variant.specs ?? {},
+      specs: variantSpecs.length > 0 ? variantSpecs : productSpecsFallback,
+      currentPrice: price ? Number(price.price) : null,
+      currentPriceType: price?.price_type ?? null,
+      currency: price?.currency_code ?? 'VND',
+    };
+  }
 
-    // ⚙️ TẠO MỚI
-    async create(productId: number, dto: CreateProductVariantDto) {
-        const entity = this.variantsRepo.create({
-            ...dto,
-            status: dto.status ?? 1,
-        });
-        return this.variantsRepo.save(entity);
-    }
+  // ⚙️ TẠO MỚI
+  async create(productId: number, dto: CreateProductVariantDto) {
+    const entity = this.variantsRepo.create({
+      ...dto,
+      productId,
+      status: dto.status ?? 1,
+    });
+    return this.variantsRepo.save(entity);
+  }
 
-    // ⚙️ CẬP NHẬT
-    async update(productId: number, variantId: number, dto: UpdateProductVariantDto) {
-        const found = await this.findOne(productId, variantId);
-        const merged = this.variantsRepo.merge(found as any, dto);
-        return this.variantsRepo.save(merged);
-    }
+  // ⚙️ CẬP NHẬT
+  async update(productId: number, variantId: number, dto: UpdateProductVariantDto) {
+    const found = await this.findOne(productId, variantId);
+    const merged = this.variantsRepo.merge(found, dto);
+    return this.variantsRepo.save(merged);
+  }
 
-    // ⚙️ XOÁ CỨNG
-    async remove(productId: number, variantId: number) {
-        const found = await this.findOne(productId, variantId);
-        await this.variantsRepo.delete((found as any).variantId);
-        return { success: true };
-    }
+  // ⚙️ XOÁ CỨNG
+  async remove(productId: number, variantId: number) {
+    const found = await this.findOne(productId, variantId);
+    await this.variantsRepo.delete((found as any).variantId);
+    return { success: true };
+  }
 
-    // ⚙️ XOÁ MỀM / DEACTIVATE
-    async deactivate(productId: number, variantId: number) {
-        const found = await this.findOne(productId, variantId);
-        (found as any).status = 0;
-        return this.variantsRepo.save(found as any);
-    }
+  // ⚙️ XOÁ MỀM / DEACTIVATE
+  async deactivate(productId: number, variantId: number) {
+    const found = await this.findOne(productId, variantId);
+    (found as any).status = 0;
+    return this.variantsRepo.save(found as any);
+  }
 }

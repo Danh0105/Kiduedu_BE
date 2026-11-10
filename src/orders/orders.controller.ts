@@ -23,7 +23,7 @@ import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) { }
+  constructor(private readonly ordersService: OrdersService) {}
   @Get('overview')
   getOverview() {
     return this.ordersService.getOverview();
@@ -34,10 +34,7 @@ export class OrdersController {
     return this.ordersService.revenueByDate(from, to);
   }
   @Get('price-chart')
-  async getPriceChart(
-    @Query('from') from: string,
-    @Query('to') to: string,
-  ) {
+  async getPriceChart(@Query('from') from: string, @Query('to') to: string) {
     const data = await this.ordersService.priceChart(from, to);
 
     return {
@@ -45,11 +42,8 @@ export class OrdersController {
       data,
     };
   }
-  @Get("profit-by-product")
-  getProfitByProduct(
-    @Query("from") from: string,
-    @Query("to") to: string
-  ) {
+  @Get('profit-by-product')
+  getProfitByProduct(@Query('from') from: string, @Query('to') to: string) {
     return this.ordersService.profitByProduct(from, to);
   }
   @Get('status')
@@ -63,30 +57,21 @@ export class OrdersController {
   }
   @Public()
   @Post()
-  create(
-    @Body() body: CreateOrderDto,
-  ) {
-    return this.ordersService.create(
-      body,
-    );
+  create(@Body() body: CreateOrderDto) {
+    return this.ordersService.create(body);
   }
-
 
   @Get()
   async getOrders(@Query() query: GetOrdersQueryDto) {
-    const result = await this.ordersService.findAllPaginated(
-      query.page,
-      query.limit,
-      {
-        status: query.status,
-        paymentStatus: query.payment_status,
-        fromDate: query.from_date,
-        toDate: query.to_date,
-        minTotal: query.min_total,
-        maxTotal: query.max_total,
-        q: query.q,
-      },
-    );
+    const result = await this.ordersService.findAllPaginated(query.page, query.limit, {
+      status: query.status,
+      paymentStatus: query.payment_status,
+      fromDate: query.from_date,
+      toDate: query.to_date,
+      minTotal: query.min_total,
+      maxTotal: query.max_total,
+      q: query.q,
+    });
 
     return {
       success: result.success,
@@ -95,12 +80,9 @@ export class OrdersController {
     };
   }
 
-
   // ====== LẤY ORDER THEO ID (INT THUẦN) ======
   @Get(':id')
-  async findOne(
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<Order> {
+  async findOne(@Param('id', ParseIntPipe) id: number): Promise<Order> {
     return this.ordersService.findOne(id);
   }
 
@@ -134,18 +116,14 @@ export class OrdersController {
   }
 
   @Delete(':id')
-  async remove(
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<{ message: string }> {
+  async remove(@Param('id', ParseIntPipe) id: number): Promise<{ message: string }> {
     await this.ordersService.remove(id);
     return { message: 'Order deleted successfully' };
   }
 
   @Public()
   @Get(':id/status')
-  async getStatus(
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  async getStatus(@Param('id', ParseIntPipe) id: number) {
     const order = await this.ordersService.findOne(id);
 
     if (!order) {
@@ -157,15 +135,12 @@ export class OrdersController {
       paymentStatus: order.paymentStatus,
     };
   }
-  @Post("confirm/:id")
-  async confirmOrder(
-    @Param("id") id: number,
-    @Body("items") items: any[]
-  ) {
+  @Post('confirm/:id')
+  async confirmOrder(@Param('id') id: number, @Body('items') items: any[]) {
     return this.ordersService.confirmOrder(Number(id), items);
   }
-  @Get("batches/:variantId")
-  getBatches(@Param("variantId") variantId: number) {
+  @Get('batches/:variantId')
+  getBatches(@Param('variantId') variantId: number) {
     return this.ordersService.getAvailableBatches(Number(variantId));
   }
 }

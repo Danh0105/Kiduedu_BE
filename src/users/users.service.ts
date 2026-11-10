@@ -1,5 +1,11 @@
 import { In, Not } from 'typeorm';
-import { Injectable, BadRequestException, Redirect, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  Redirect,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
 import { User, CustomerType } from './entities/user.entity';
@@ -25,7 +31,8 @@ import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-r
 
 function slugifyUsername(s: string) {
   return (s || 'user')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .toLowerCase()
@@ -46,7 +53,7 @@ async function generateUniqueUsername(mgr: any, desiredRaw: string): Promise<str
   const repo = mgr.getRepository(User);
 
   while (true) {
-    const exists = await repo.exist({ where: { username: candidate } });
+    const exists = await repo.exists({ where: { username: candidate } });
     if (!exists) return candidate;
     n += 1;
     candidate = `${desired}-${n}`.slice(0, 50);
@@ -58,7 +65,7 @@ function pickActivePrice(prices?: AnyPrice[]): number | undefined {
 
   const now = new Date();
   const toDate = (d?: string | Date | null) =>
-    typeof d === 'string' ? new Date(d) : d ?? undefined;
+    typeof d === 'string' ? new Date(d) : (d ?? undefined);
 
   const active = prices.find((p) => {
     const start = toDate((p as any).startAt ?? (p as any).start_at);
@@ -66,10 +73,8 @@ function pickActivePrice(prices?: AnyPrice[]): number | undefined {
     return (!start || start <= now) && (!end || end >= now);
   });
 
-  const toNum = (v: any) =>
-    v === undefined || v === null || v === '' ? undefined : Number(v);
-  const val = (p?: AnyPrice) =>
-    p ? toNum(p.price) ?? toNum((p as any).amount) : undefined;
+  const toNum = (v: any) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+  const val = (p?: AnyPrice) => (p ? (toNum(p.price) ?? toNum((p as any).amount)) : undefined);
 
   return val(active) ?? val(prices[0]);
 }
@@ -87,7 +92,7 @@ export class UsersService {
     @InjectRepository(UserPermission)
     private readonly userPermissionRepo: Repository<UserPermission>,
     private readonly emailQueueService: EmailQueueService,
-  ) { }
+  ) {}
 
   /* ==== EMAIL VERIFY HELPERS (đúng vị trí) ==== */
 
@@ -164,8 +169,10 @@ export class UsersService {
 
   private isSameAddress(dto: AddressDto, entity: Address): boolean {
     return (
-      this.normalizeStr(dto.full_name) === this.normalizeStr((entity as any).full_name ?? (entity as any).fullName) &&
-      this.normalizeStr(dto.phone_number) === this.normalizeStr((entity as any).phone_number ?? (entity as any).phoneNumber) &&
+      this.normalizeStr(dto.full_name) ===
+        this.normalizeStr((entity as any).full_name ?? (entity as any).fullName) &&
+      this.normalizeStr(dto.phone_number) ===
+        this.normalizeStr((entity as any).phone_number ?? (entity as any).phoneNumber) &&
       this.normalizeStr(dto.street) === this.normalizeStr(entity.street) &&
       this.normalizeStr(dto.ward) === this.normalizeStr(entity.ward) &&
       this.normalizeStr(dto.district) === this.normalizeStr(entity.district) &&
@@ -173,7 +180,11 @@ export class UsersService {
     );
   }
 
-  private async resolveAddress(mgr: EntityManager, user: User, addressDto?: AddressDto): Promise<Address | null> {
+  private async resolveAddress(
+    mgr: EntityManager,
+    user: User,
+    addressDto?: AddressDto,
+  ): Promise<Address | null> {
     if (!addressDto) return null;
 
     const existingAddresses = user.addresses ?? [];
@@ -201,7 +212,7 @@ export class UsersService {
       ============================== */
       let savedUser = await mgr.getRepository(User).findOne({
         where: { email },
-        relations: ['cart', 'addresses'],
+        relations: { cart: true, addresses: true },
       });
 
       /* 🚨 Nếu user đã tồn tại nhưng CHƯA xác thực → chặn tạo đơn + gửi lại email */
@@ -227,7 +238,8 @@ export class UsersService {
         2) USER CHƯA TỒN TẠI → TẠO MỚI
       =============================== */
       if (!savedUser) {
-        const desiredUsername = data.username || (data.fullName ?? '').trim() || email.split('@')[0];
+        const desiredUsername =
+          data.username || (data.fullName ?? '').trim() || email.split('@')[0];
         const username = await generateUniqueUsername(mgr, desiredUsername);
 
         const verifyToken = this.generateVerifyToken();
@@ -277,7 +289,7 @@ export class UsersService {
           user: savedUser,
           order: null,
           items: [],
-          message: "Vui lòng kiểm tra email và xác thực tài khoản trước khi tạo đơn hàng."
+          message: 'Vui lòng kiểm tra email và xác thực tài khoản trước khi tạo đơn hàng.',
         };
       }
 
@@ -300,12 +312,11 @@ export class UsersService {
       await this.emailQueueService.addOrderSuccessNotifyJob({
         orderId: order.orderId,
         totalAmount: order.totalAmount,
-        user: savedUser
+        user: savedUser,
       });
 
       await qr.commitTransaction();
       return { user: savedUser, order, items };
-
     } catch (err) {
       await qr.rollbackTransaction();
       throw err;
@@ -314,13 +325,12 @@ export class UsersService {
     }
   }
 
-
   /* ========== EXISTING USER RETRY PATH ========== */
 
   private async createOrderForExistingEmail(data: CreateUserDto) {
     const user = await this.usersRepository.findOne({
       where: { email: data.email.trim().toLowerCase() },
-      relations: ['addresses'],
+      relations: { addresses: true },
     });
 
     if (!user) throw new BadRequestException('Email conflict but user not found.');
@@ -333,7 +343,13 @@ export class UsersService {
       const mgr = qr.manager;
       const selectedAddress = await this.resolveAddress(mgr, user, data.address);
 
-      const { order, items } = await this._createOrderProcess(mgr, user, data.items, selectedAddress, data.paymentMethod);
+      const { order, items } = await this._createOrderProcess(
+        mgr,
+        user,
+        data.items,
+        selectedAddress,
+        data.paymentMethod,
+      );
 
       await qr.commitTransaction();
       return { user, order, items };
@@ -363,16 +379,14 @@ export class UsersService {
 
     const variants = await mgr.getRepository(ProductVariant).find({
       where: { variantId: In(variantIds) },
-      relations: ['product', 'prices'],
+      relations: { product: true, prices: true },
     });
 
     const foundVariantIds = new Set(variants.map((v) => v.variantId));
     const missing = variantIds.filter((id) => !foundVariantIds.has(id));
 
     if (missing.length > 0) {
-      throw new BadRequestException(
-        `Variant(s) not found: ${missing.join(', ')}`,
-      );
+      throw new BadRequestException(`Variant(s) not found: ${missing.join(', ')}`);
     }
 
     /* ===============================
@@ -381,11 +395,11 @@ export class UsersService {
 
     const costs = await mgr
       .getRepository(InventoryReceiptItem)
-      .createQueryBuilder("iri")
-      .select("iri.variant_id", "variantId")
-      .addSelect("iri.unit_cost", "cost")
-      .where("iri.variant_id IN (:...variantIds)", { variantIds })
-      .orderBy("iri.created_at", "DESC")
+      .createQueryBuilder('iri')
+      .select('iri.variant_id', 'variantId')
+      .addSelect('iri.unit_cost', 'cost')
+      .where('iri.variant_id IN (:...variantIds)', { variantIds })
+      .orderBy('iri.created_at', 'DESC')
       .getRawMany();
 
     const costMap = new Map<number, number>();
@@ -401,20 +415,14 @@ export class UsersService {
 ================================ */
 
     const itemsEntities = itemsDto.map((i) => {
-
       const variant = variants.find((v) => v.variantId === i.variantId)!;
 
       const dbPrice = pickActivePrice((variant as any).prices);
 
-      const finalPrice =
-        i.pricePerUnit !== undefined
-          ? Number(i.pricePerUnit)
-          : Number(dbPrice);
+      const finalPrice = i.pricePerUnit !== undefined ? Number(i.pricePerUnit) : Number(dbPrice);
 
       if (!Number.isFinite(finalPrice)) {
-        throw new BadRequestException(
-          `Không xác định được giá cho variant ${i.variantId}`,
-        );
+        throw new BadRequestException(`Không xác định được giá cho variant ${i.variantId}`);
       }
 
       const costPrice = costMap.get(i.variantId) ?? 0;
@@ -426,7 +434,6 @@ export class UsersService {
         costPrice: costPrice, // ✅ thêm giá vốn
         attributes: i.attributes || {},
       });
-
     });
     /* ===============================
        3) CALC SUBTOTAL
@@ -468,9 +475,7 @@ export class UsersService {
 
       // 🎯 TÍNH GIẢM GIÁ
       if (promotion.discountType === 'percentage') {
-        discountAmount = Math.floor(
-          (subtotal * Number(promotion.discountValue)) / 100,
-        );
+        discountAmount = Math.floor((subtotal * Number(promotion.discountValue)) / 100);
       } else {
         discountAmount = Number(promotion.discountValue);
       }
@@ -488,7 +493,6 @@ export class UsersService {
           throw new BadRequestException('Voucher đã hết lượt sử dụng');
         }
       }
-
     }
 
     /* ===============================
@@ -534,7 +538,6 @@ export class UsersService {
     };
   }
 
-
   /* ========= VERIFY EMAIL API ========= */
 
   /* async verifyEmail(token: string) {
@@ -553,11 +556,7 @@ export class UsersService {
     return { success: true };
 
   } */
-  async findAllPaginated(
-    page = 1,
-    limit = 10,
-    keyword?: string,
-  ) {
+  async findAllPaginated(page = 1, limit = 10, keyword?: string) {
     const qb = this.usersRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.role', 'role')
@@ -577,12 +576,10 @@ export class UsersService {
       .skip((page - 1) * limit)
       .take(limit);
 
-
     if (keyword) {
-      qb.andWhere(
-        '(user.username LIKE :keyword OR user.email LIKE :keyword)',
-        { keyword: `%${keyword}%` },
-      );
+      qb.andWhere('(user.username LIKE :keyword OR user.email LIKE :keyword)', {
+        keyword: `%${keyword}%`,
+      });
     }
 
     const [data, total] = await qb.getManyAndCount();
@@ -620,7 +617,7 @@ export class UsersService {
 
     const user = await this.usersRepository.findOne({
       where: { user_id: userId },
-      relations: ['role'],
+      relations: { role: true },
     });
 
     if (!user) {
@@ -642,12 +639,7 @@ export class UsersService {
   async getEffectivePermissions(userId: number) {
     const user = await this.usersRepository.findOne({
       where: { user_id: userId },
-      relations: [
-        'role',
-        'role.permissions',
-        'permissionOverrides',
-        'permissionOverrides.permission',
-      ],
+      relations: { role: { permissions: true }, permissionOverrides: { permission: true } },
     });
 
     if (!user) throw new NotFoundException('User not found');
@@ -655,12 +647,12 @@ export class UsersService {
     const map = new Map<number, Permission>();
 
     // 1️⃣ Quyền từ role
-    user.role?.permissions?.forEach(p => {
+    user.role?.permissions?.forEach((p) => {
       map.set(p.id, p);
     });
 
     // 2️⃣ Quyền cá nhân (override)
-    user.permissionOverrides.forEach(op => {
+    user.permissionOverrides.forEach((op) => {
       if (op.granted) {
         map.set(op.permission.id, op.permission);
       } else {
@@ -688,7 +680,6 @@ export class UsersService {
       },
     });
   }
-
 
   async grantUserPermissions(userId: number, permissionIds: number[]) {
     const user = await this.usersRepository.findOneBy({ user_id: userId });
@@ -737,7 +728,7 @@ export class UsersService {
   async findById(id: number) {
     const user = await this.usersRepository.findOne({
       where: { user_id: id },
-      relations: ['role', 'permissions'], // nếu bạn có quan hệ này
+      relations: { role: true, permissions: true }, // nếu bạn có quan hệ này
     });
 
     if (!user) {
@@ -746,5 +737,4 @@ export class UsersService {
 
     return user;
   }
-
 }

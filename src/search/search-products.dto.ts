@@ -5,7 +5,7 @@ import { Type } from 'class-transformer';
 export class SearchProductsDto {
   @IsOptional()
   @IsString()
-  q?: string;                 // <-- KHÔNG dùng @IsNotEmpty()
+  q?: string; // <-- KHÔNG dùng @IsNotEmpty()
 
   @IsOptional()
   @Type(() => Number)
@@ -23,5 +23,5 @@ export class SearchProductsDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  category_id?: number;       // lọc theo danh mục (cha hoặc con)
+  category_id?: number; // lọc theo danh mục (cha hoặc con)
 }

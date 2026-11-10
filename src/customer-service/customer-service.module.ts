@@ -5,8 +5,8 @@ import { CustomerServiceService } from './customer-service.service';
 import { CustomerServiceController } from './customer-service.controller';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([CustomerServiceEntity])],
-    providers: [CustomerServiceService],
-    controllers: [CustomerServiceController],
+  imports: [TypeOrmModule.forFeature([CustomerServiceEntity])],
+  providers: [CustomerServiceService],
+  controllers: [CustomerServiceController],
 })
-export class CustomerServiceModule { }
+export class CustomerServiceModule {}

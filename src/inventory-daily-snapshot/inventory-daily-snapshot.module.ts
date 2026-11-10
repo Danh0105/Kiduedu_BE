@@ -7,19 +7,9 @@ import { InventoryDailySnapshotService } from './inventory-daily-snapshot.servic
 import { InventoryDailySnapshotController } from './inventory-daily-snapshot.controller';
 
 @Module({
-    imports: [
-        TypeOrmModule.forFeature([
-            InventoryDailySnapshot,
-        ]),
-    ],
-    providers: [
-        InventoryDailySnapshotService,
-    ],
-    controllers: [
-        InventoryDailySnapshotController,
-    ],
-    exports: [
-        InventoryDailySnapshotService,
-    ],
+  imports: [TypeOrmModule.forFeature([InventoryDailySnapshot])],
+  providers: [InventoryDailySnapshotService],
+  controllers: [InventoryDailySnapshotController],
+  exports: [InventoryDailySnapshotService],
 })
-export class InventoryDailySnapshotModule { }
+export class InventoryDailySnapshotModule {}

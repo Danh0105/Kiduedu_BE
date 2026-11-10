@@ -12,4 +12,4 @@ import { Product } from '../products/entities/product.entity';
   providers: [StatisticsService],
   controllers: [StatisticsController],
 })
-export class StatisticsModule { }
+export class StatisticsModule {}

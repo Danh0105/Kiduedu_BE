@@ -22,7 +22,7 @@ async function bootstrap() {
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
-      transform: false,
+      transform: true,
       forbidNonWhitelisted: false,
     }),
   );
@@ -60,7 +60,6 @@ async function bootstrap() {
 
     maxAge: 86400,
   });
-
 
   const port = process.env.PORT || 3006;
   await app.listen(port, '0.0.0.0');

@@ -7,8 +7,8 @@ import { EmailQueueModule } from 'src/email/email.queue.module';
 import { CheckinController } from './checkin.controller';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Participant]), EmailQueueModule],
-    controllers: [ParticipantsController, CheckinController],
-    providers: [ParticipantsService],
+  imports: [TypeOrmModule.forFeature([Participant]), EmailQueueModule],
+  controllers: [ParticipantsController, CheckinController],
+  providers: [ParticipantsService],
 })
-export class ParticipantsModule { }
+export class ParticipantsModule {}

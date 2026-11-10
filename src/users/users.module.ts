@@ -13,20 +13,21 @@ import { RolesModule } from 'src/role/roles.module';
 import { UserPermission } from './entities/user-permission.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([
-    User,
-    Cart,
-    Address,
-    UserProfileBusiness,
-    UserProfileIndividual,
-    UserPermission,
-  ]),
+  imports: [
+    TypeOrmModule.forFeature([
+      User,
+      Cart,
+      Address,
+      UserProfileBusiness,
+      UserProfileIndividual,
+      UserPermission,
+    ]),
     EmailQueueModule,
-    RolesModule
+    RolesModule,
   ],
 
   providers: [UsersService],
   exports: [UsersService],
   controllers: [UsersController],
 })
-export class UsersModule { }
+export class UsersModule {}

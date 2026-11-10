@@ -15,7 +15,7 @@ import { Promotion } from './entities/promotion.entity';
 
 @Controller('promotions')
 export class PromotionsController {
-  constructor(private readonly promotionsService: PromotionsService) { }
+  constructor(private readonly promotionsService: PromotionsService) {}
 
   @Post()
   create(@Body() body: Partial<Promotion>) {
@@ -23,20 +23,12 @@ export class PromotionsController {
   }
 
   @Get()
-  findAll(
-    @Query('isActive') isActive?: string,
-  ) {
-    return this.promotionsService.findAll(
-      isActive !== undefined ? isActive === 'true' : undefined,
-    );
+  findAll(@Query('isActive') isActive?: string) {
+    return this.promotionsService.findAll(isActive !== undefined ? isActive === 'true' : undefined);
   }
   @Get('home-promotions')
-  findPromotionProducts(
-    @Query('isActive') isActive?: string,
-  ) {
-    return this.promotionsService.findPromotionProducts(
-
-    );
+  findPromotionProducts(@Query('isActive') isActive?: string) {
+    return this.promotionsService.findPromotionProducts();
   }
 
   @Get(':id')
@@ -45,10 +37,7 @@ export class PromotionsController {
   }
 
   @Put(':id')
-  update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() body: Partial<Promotion>,
-  ) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: Partial<Promotion>) {
     return this.promotionsService.update(id, body);
   }
 
@@ -69,11 +58,7 @@ export class PromotionsController {
       throw new BadRequestException('productId / categoryId must be number');
     }
 
-    return this.promotionsService.addApplicability(
-      id,
-      body.productId,
-      body.categoryId,
-    );
+    return this.promotionsService.addApplicability(id, body.productId, body.categoryId);
   }
 
   @Get(':id/apply')
@@ -113,10 +98,7 @@ export class PromotionsController {
       throw new BadRequestException('Thiếu tổng tiền đơn hàng');
     }
 
-    return this.promotionsService.applyVoucher(
-      body.code,
-      Number(body.orderTotal),
-    );
+    return this.promotionsService.applyVoucher(body.code, Number(body.orderTotal));
   }
 
   /**

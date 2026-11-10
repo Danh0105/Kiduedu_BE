@@ -5,8 +5,8 @@ import { PolicyService } from './policy.service';
 import { PolicyController } from './policy.controller';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Policy])],
-    controllers: [PolicyController],
-    providers: [PolicyService],
+  imports: [TypeOrmModule.forFeature([Policy])],
+  controllers: [PolicyController],
+  providers: [PolicyService],
 })
-export class PolicyModule { }
+export class PolicyModule {}

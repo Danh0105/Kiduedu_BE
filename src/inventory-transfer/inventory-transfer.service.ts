@@ -1,8 +1,4 @@
-import {
-    Injectable,
-    BadRequestException,
-    ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
 
@@ -17,184 +13,156 @@ import { InventoryTransactionService } from 'src/inventory-transactions/inventor
 
 @Injectable()
 export class InventoryTransferService {
+  constructor(
+    @InjectRepository(InventoryTransfer)
+    private transferRepo: Repository<InventoryTransfer>,
 
-    constructor(
-        @InjectRepository(InventoryTransfer)
-        private transferRepo: Repository<InventoryTransfer>,
+    @InjectRepository(InventoryTransferItem)
+    private itemRepo: Repository<InventoryTransferItem>,
 
-        @InjectRepository(InventoryTransferItem)
-        private itemRepo: Repository<InventoryTransferItem>,
+    @InjectRepository(ProductVariantInventory)
+    private inventoryRepo: Repository<ProductVariantInventory>,
 
-        @InjectRepository(ProductVariantInventory)
-        private inventoryRepo: Repository<ProductVariantInventory>,
+    private transactionService: InventoryTransactionService,
+    private dataSource: DataSource,
+  ) {}
 
-        private transactionService: InventoryTransactionService,
-        private dataSource: DataSource,
-    ) { }
+  async createTransfer(dto: CreateTransferDto, userId: number) {
+    if (dto.fromWarehouse === dto.toWarehouse) {
+      throw new BadRequestException('Kho chuyển và kho nhận không được giống nhau');
+    }
 
-    async createTransfer(dto: CreateTransferDto, userId: number) {
+    return this.dataSource.transaction(async (manager) => {
+      const transfer = manager.create(InventoryTransfer, {
+        transferCode: dto.transferCode,
+        fromWarehouse: dto.fromWarehouse,
+        toWarehouse: dto.toWarehouse,
+        transferDate: new Date(),
+        createdById: userId,
+        status: 'IN_TRANSIT',
+        note: dto.note,
+      });
 
-        if (dto.fromWarehouse === dto.toWarehouse) {
-            throw new BadRequestException(
-                'Kho chuyển và kho nhận không được giống nhau',
-            );
+      await manager.save(transfer);
+
+      for (const item of dto.items) {
+        const sourceInventory = await manager
+          .createQueryBuilder(ProductVariantInventory, 'inv')
+          .setLock('pessimistic_write')
+          .where('inv.variant_id = :variantId', { variantId: item.variantId })
+          .andWhere('inv.warehouse_id = :warehouseId', { warehouseId: dto.fromWarehouse })
+          .getOne();
+
+        if (!sourceInventory || sourceInventory.stockQuantity < item.quantity) {
+          throw new BadRequestException(`Không đủ tồn kho cho sản phẩm ${item.variantId}`);
         }
 
-        return this.dataSource.transaction(async manager => {
+        const beforeStock = sourceInventory.stockQuantity;
 
-            const transfer = manager.create(InventoryTransfer, {
-                transferCode: dto.transferCode,
-                fromWarehouse: dto.fromWarehouse,
-                toWarehouse: dto.toWarehouse,
-                transferDate: new Date(),
-                createdById: userId,
-                status: 'IN_TRANSIT',
-                note: dto.note
-            })
+        sourceInventory.stockQuantity -= item.quantity;
+        await manager.save(sourceInventory);
 
-            await manager.save(transfer)
-
-            for (const item of dto.items) {
-
-                const sourceInventory = await manager
-                    .createQueryBuilder(ProductVariantInventory, 'inv')
-                    .setLock('pessimistic_write')
-                    .where('inv.variant_id = :variantId', { variantId: item.variantId })
-                    .andWhere('inv.warehouse_id = :warehouseId', { warehouseId: dto.fromWarehouse })
-                    .getOne()
-
-                if (!sourceInventory || sourceInventory.stockQuantity < item.quantity) {
-                    throw new BadRequestException(
-                        `Không đủ tồn kho cho sản phẩm ${item.variantId}`
-                    )
-                }
-
-                const beforeStock = sourceInventory.stockQuantity
-
-                sourceInventory.stockQuantity -= item.quantity
-                await manager.save(sourceInventory)
-
-                const transferItem = manager.create(InventoryTransferItem, {
-                    transferId: transfer.transferId,
-                    variantId: item.variantId,
-                    quantity: item.quantity
-                })
-
-                await manager.save(transferItem)
-
-                await this.transactionService.log(manager, {
-                    variantId: item.variantId,
-                    warehouseId: dto.fromWarehouse,
-                    transactionType: 'TRANSFER_OUT',
-                    referenceType: 'TRANSFER',
-                    referenceId: transfer.transferId,
-                    quantity: -item.quantity,
-                    stockBefore: beforeStock,
-                    stockAfter: sourceInventory.stockQuantity
-                })
-
-            }
-
-            return transfer
-        })
-    }
-    async receiveTransfer(transferCode: string, user) {
-
-        return this.dataSource.transaction(async manager => {
-
-            const transfer = await manager.findOne(InventoryTransfer, {
-                where: { transferCode },
-                relations: ['items']
-            })
-
-            if (!transfer) {
-                throw new BadRequestException('Phiếu chuyển không tồn tại')
-            }
-
-            /**
-             * kiểm tra nhân viên thuộc kho nhận
-             */
-            if (user.warehouseId !== transfer.toWarehouse) {
-                throw new ForbiddenException(
-                    'Bạn không thuộc kho nhận hàng'
-                )
-            }
-
-            if (transfer.status === 'RECEIVED') {
-                throw new BadRequestException('Phiếu đã nhận')
-            }
-
-            for (const item of transfer.items) {
-
-                let inventory = await manager.findOne(ProductVariantInventory, {
-                    where: {
-                        variantId: item.variantId,
-                        warehouseId: transfer.toWarehouse
-                    }
-                })
-
-                if (!inventory) {
-
-                    inventory = manager.create(ProductVariantInventory, {
-                        variantId: item.variantId,
-                        warehouseId: transfer.toWarehouse,
-                        stockQuantity: 0
-                    })
-
-                }
-
-                const beforeStock = inventory.stockQuantity
-
-                inventory.stockQuantity += item.quantity
-
-                await manager.save(inventory)
-
-                await this.transactionService.log(manager, {
-                    variantId: item.variantId,
-                    warehouseId: transfer.toWarehouse,
-                    transactionType: 'TRANSFER_IN',
-                    referenceType: 'TRANSFER',
-                    referenceId: transfer.transferId,
-                    quantity: item.quantity,
-                    stockBefore: beforeStock,
-                    stockAfter: inventory.stockQuantity
-                })
-
-            }
-
-            transfer.status = 'RECEIVED'
-            transfer.receivedById = user.id
-            transfer.receivedAt = new Date()
-
-            await manager.save(transfer)
-
-            return transfer
-
-        })
-
-    }
-    async findAll() {
-
-        return this.transferRepo.find({
-            relations: [
-                'fromWarehouseRelation',
-                'toWarehouseRelation',
-            ],
-            order: {
-                transferDate: 'DESC',
-            },
+        const transferItem = manager.create(InventoryTransferItem, {
+          transferId: transfer.transferId,
+          variantId: item.variantId,
+          quantity: item.quantity,
         });
-    }
 
-    async findOne(id: number) {
+        await manager.save(transferItem);
 
-        return this.transferRepo.findOne({
-            where: { transferId: id },
-            relations: [
-                'items',
-                'fromWarehouseRelation',
-                'toWarehouseRelation',
-            ],
+        await this.transactionService.log(manager, {
+          variantId: item.variantId,
+          warehouseId: dto.fromWarehouse,
+          transactionType: 'TRANSFER_OUT',
+          referenceType: 'TRANSFER',
+          referenceId: transfer.transferId,
+          quantity: -item.quantity,
+          stockBefore: beforeStock,
+          stockAfter: sourceInventory.stockQuantity,
         });
-    }
+      }
+
+      return transfer;
+    });
+  }
+  async receiveTransfer(transferCode: string, user) {
+    return this.dataSource.transaction(async (manager) => {
+      const transfer = await manager.findOne(InventoryTransfer, {
+        where: { transferCode },
+        relations: { items: true },
+      });
+
+      if (!transfer) {
+        throw new BadRequestException('Phiếu chuyển không tồn tại');
+      }
+
+      /**
+       * kiểm tra nhân viên thuộc kho nhận
+       */
+      if (user.warehouseId !== transfer.toWarehouse) {
+        throw new ForbiddenException('Bạn không thuộc kho nhận hàng');
+      }
+
+      if (transfer.status === 'RECEIVED') {
+        throw new BadRequestException('Phiếu đã nhận');
+      }
+
+      for (const item of transfer.items) {
+        let inventory = await manager.findOne(ProductVariantInventory, {
+          where: {
+            variantId: item.variantId,
+            warehouseId: transfer.toWarehouse,
+          },
+        });
+
+        if (!inventory) {
+          inventory = manager.create(ProductVariantInventory, {
+            variantId: item.variantId,
+            warehouseId: transfer.toWarehouse,
+            stockQuantity: 0,
+          });
+        }
+
+        const beforeStock = inventory.stockQuantity;
+
+        inventory.stockQuantity += item.quantity;
+
+        await manager.save(inventory);
+
+        await this.transactionService.log(manager, {
+          variantId: item.variantId,
+          warehouseId: transfer.toWarehouse,
+          transactionType: 'TRANSFER_IN',
+          referenceType: 'TRANSFER',
+          referenceId: transfer.transferId,
+          quantity: item.quantity,
+          stockBefore: beforeStock,
+          stockAfter: inventory.stockQuantity,
+        });
+      }
+
+      transfer.status = 'RECEIVED';
+      transfer.receivedById = user.id;
+      transfer.receivedAt = new Date();
+
+      await manager.save(transfer);
+
+      return transfer;
+    });
+  }
+  async findAll() {
+    return this.transferRepo.find({
+      relations: { fromWarehouseRelation: true, toWarehouseRelation: true },
+      order: {
+        transferDate: 'DESC',
+      },
+    });
+  }
+
+  async findOne(id: number) {
+    return this.transferRepo.findOne({
+      where: { transferId: id },
+      relations: { items: true, fromWarehouseRelation: true, toWarehouseRelation: true },
+    });
+  }
 }

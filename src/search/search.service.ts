@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 
 @Injectable()
 export class SearchService {
-  constructor(private readonly ds: DataSource) { }
+  constructor(private readonly ds: DataSource) {}
 
   private searchVecExists?: boolean;
 
@@ -25,7 +25,7 @@ export class SearchService {
 
       this.searchVecExists = Boolean(r?.[0]?.ok);
     }
-    return this.searchVecExists!;
+    return this.searchVecExists;
   }
 
   // ============================================================
@@ -92,7 +92,6 @@ export class SearchService {
   `;
   }
 
-
   // ============================================================
   // IMAGE JOIN
   // ============================================================
@@ -128,12 +127,7 @@ export class SearchService {
   // ============================================================
   // PUBLIC SEARCH METHOD
   // ============================================================
-  async searchProducts(
-    q: string,
-    page = 1,
-    limit = 10,
-    categoryId?: number | null,
-  ) {
+  async searchProducts(q: string, page = 1, limit = 10, categoryId?: number | null) {
     const term = (q ?? '').trim();
     const offset = Math.max(0, (page - 1) * limit);
 
@@ -203,11 +197,9 @@ export class SearchService {
           )
         `;
 
-    const whereCat =
-      categoryId != null ? `AND p.category_id IN (SELECT id FROM cat_tree)` : ``;
+    const whereCat = categoryId != null ? `AND p.category_id IN (SELECT id FROM cat_tree)` : ``;
 
-    const params =
-      categoryId != null ? [term, limit, offset, categoryId] : [term, limit, offset];
+    const params = categoryId != null ? [term, limit, offset, categoryId] : [term, limit, offset];
 
     // ============================================================
     // SEARCH ITEMS

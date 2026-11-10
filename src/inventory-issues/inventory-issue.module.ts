@@ -11,16 +11,12 @@ import { InventoryTransactionModule } from 'src/inventory-transactions/inventory
 import { InventoryDailySnapshotModule } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.module';
 
 @Module({
-    imports: [
-        TypeOrmModule.forFeature([
-            InventoryIssue,
-            InventoryIssueItem,
-            ProductVariantInventory,
-        ]),
-        InventoryTransactionModule,
-        InventoryDailySnapshotModule,
-    ],
-    providers: [InventoryIssueService],
-    controllers: [InventoryIssueController],
+  imports: [
+    TypeOrmModule.forFeature([InventoryIssue, InventoryIssueItem, ProductVariantInventory]),
+    InventoryTransactionModule,
+    InventoryDailySnapshotModule,
+  ],
+  providers: [InventoryIssueService],
+  controllers: [InventoryIssueController],
 })
-export class InventoryIssueModule { }
+export class InventoryIssueModule {}

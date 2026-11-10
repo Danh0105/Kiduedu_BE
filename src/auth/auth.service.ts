@@ -8,11 +8,11 @@ export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
-  ) { }
+  ) {}
 
   async validateUser(email: string, password: string): Promise<any> {
     const user = await this.usersService.findByEmail(email);
-    console.log(" user:", user);
+    console.log(' user:', user);
 
     if (!user) return null;
 
@@ -23,12 +23,9 @@ export class AuthService {
     return safeUser;
   }
 
-
   async login(user: any) {
     const permissions =
-      user.role && user.role.permissions
-        ? user.role.permissions.map(p => p.code)
-        : [];
+      user.role && user.role.permissions ? user.role.permissions.map((p) => p.code) : [];
     const payload = {
       sub: user.user_id,
       email: user.email,
@@ -45,10 +42,7 @@ export class AuthService {
     };
   }
 
-
   async register(data: any) {
     return this.usersService.createUser(data);
   }
 }
-
-

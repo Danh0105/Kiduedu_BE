@@ -10,4 +10,4 @@ import { TypeOrmModule } from '@nestjs/typeorm';
   providers: [MomoService],
   exports: [MomoService],
 })
-export class MomoModule { }
+export class MomoModule {}

@@ -4,30 +4,30 @@ import { Policy } from './policy.entity';
 
 @Controller('policies')
 export class PolicyController {
-    constructor(private readonly policyService: PolicyService) { }
+  constructor(private readonly policyService: PolicyService) {}
 
-    @Get()
-    getAll(): Promise<Policy[]> {
-        return this.policyService.findAll();
-    }
+  @Get()
+  getAll(): Promise<Policy[]> {
+    return this.policyService.findAll();
+  }
 
-    @Get(':id')
-    getOne(@Param('id') id: string) {
-        return this.policyService.findOne(id);
-    }
+  @Get(':id')
+  getOne(@Param('id') id: string) {
+    return this.policyService.findOne(id);
+  }
 
-    @Post()
-    create(@Body() data: Partial<Policy>) {
-        return this.policyService.create(data);
-    }
+  @Post()
+  create(@Body() data: Partial<Policy>) {
+    return this.policyService.create(data);
+  }
 
-    @Put(':id')
-    update(@Param('id') id: string, @Body() data: Partial<Policy>) {
-        return this.policyService.update(id, data);
-    }
+  @Put(':id')
+  update(@Param('id') id: string, @Body() data: Partial<Policy>) {
+    return this.policyService.update(id, data);
+  }
 
-    @Delete(':id')
-    remove(@Param('id') id: string) {
-        return this.policyService.remove(id);
-    }
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.policyService.remove(id);
+  }
 }

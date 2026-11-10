@@ -8,23 +8,16 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { VnpayIpnWhitelistMiddleware } from './middleware/vnpay-ipn-whitelist.middleware';
 
 @Module({
-    imports: [
-        ConfigModule,
-        TypeOrmModule.forFeature([Order]),
-    ],
-    controllers: [VnpayController],
-    providers: [VnpayService],
-    exports: [VnpayService],
+  imports: [ConfigModule, TypeOrmModule.forFeature([Order])],
+  controllers: [VnpayController],
+  providers: [VnpayService],
+  exports: [VnpayService],
 })
-
 export class VnpayModule {
-
-    configure(consumer: MiddlewareConsumer) {
-        consumer
-            .apply(VnpayIpnWhitelistMiddleware)
-            .forRoutes({
-                path: 'vnpay/ipn',
-                method: RequestMethod.GET,
-            });
-    }
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(VnpayIpnWhitelistMiddleware).forRoutes({
+      path: 'vnpay/ipn',
+      method: RequestMethod.GET,
+    });
+  }
 }

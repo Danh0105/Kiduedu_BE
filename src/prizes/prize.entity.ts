@@ -1,25 +1,20 @@
-import {
-    Column,
-    Entity,
-    PrimaryGeneratedColumn,
-    CreateDateColumn,
-} from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
 
 @Entity('prizes')
 export class Prize {
-    @PrimaryGeneratedColumn()
-    id: number;
+  @PrimaryGeneratedColumn()
+  id: number;
 
-    @Column({ length: 100 })
-    name: string;
+  @Column({ length: 100 })
+  name: string;
 
-    @Column({ type: 'int' })
-    quantity: number;
+  @Column({ type: 'int' })
+  quantity: number;
 
-    // Tỷ lệ trúng (VD: 0.1 = 10%)
-    @Column({ type: 'float' })
-    probability: number;
+  // Tỷ lệ trúng (VD: 0.1 = 10%)
+  @Column({ type: 'float' })
+  probability: number;
 
-    @CreateDateColumn()
-    createdAt: Date;
+  @CreateDateColumn()
+  createdAt: Date;
 }

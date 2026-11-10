@@ -1,4 +1,20 @@
-import { Controller, Post, Body, BadRequestException, Get, Query, Res, HttpCode, HttpStatus, UseGuards, Delete, Param, ParseIntPipe, Req, Patch } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  BadRequestException,
+  Get,
+  Query,
+  Res,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+  Delete,
+  Param,
+  ParseIntPipe,
+  Req,
+  Patch,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { CustomerType } from './entities/user.entity';
@@ -10,7 +26,7 @@ import { Permissions } from 'src/auth/permissions.decorator';
 
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) { }
+  constructor(private readonly usersService: UsersService) {}
 
   /**
    * API chung: Đăng ký user (cá nhân hoặc doanh nghiệp)
@@ -58,8 +74,8 @@ export class UsersController {
      }
    } */
 
-  @Get("check-verify")
-  async checkVerify(@Query("email") email: string) {
+  @Get('check-verify')
+  async checkVerify(@Query('email') email: string) {
     const user = await this.usersService.findByEmail(email);
     return { verified: user?.emailVerified ?? false };
   }
@@ -73,9 +89,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Get(':id/permissions')
-  getUserPermissions(
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  getUserPermissions(@Param('id', ParseIntPipe) id: number) {
     return this.usersService.getEffectivePermissions(id);
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -98,7 +112,6 @@ export class UsersController {
     return this.usersService.revokeUserPermissions(id, permissionIds);
   }
 
-
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Get()
@@ -117,29 +130,20 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Delete(':id')
-  async deleteUser(
-    @Param('id', ParseIntPipe) id: number,
-    @Req() req: any,
-  ) {
+  async deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     const adminId = req.user.sub || req.user.user_id;
     return this.usersService.deleteUserByAdmin(id, adminId);
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Patch(':id')
-  updateUserRole(
-    @Param('id', ParseIntPipe) id: number,
-    @Body('roleId') roleId: number,
-  ) {
+  updateUserRole(@Param('id', ParseIntPipe) id: number, @Body('roleId') roleId: number) {
     return this.usersService.updateUserRole(id, roleId);
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Get(':id')
-  async getUserById(
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  async getUserById(@Param('id', ParseIntPipe) id: number) {
     return this.usersService.findById(id);
   }
-
 }

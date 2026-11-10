@@ -6,8 +6,8 @@ import { ChatbotService } from './chatbot.service';
 import { ChatbotController } from './chatbot.controller';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([ChatbotNode, ChatbotOption])],
-    controllers: [ChatbotController],
-    providers: [ChatbotService],
+  imports: [TypeOrmModule.forFeature([ChatbotNode, ChatbotOption])],
+  controllers: [ChatbotController],
+  providers: [ChatbotService],
 })
-export class ChatbotModule { }
+export class ChatbotModule {}

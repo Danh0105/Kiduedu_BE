@@ -1,13 +1,13 @@
 import {
-    Controller,
-    Get,
-    Post,
-    Patch,
-    Delete,
-    Param,
-    Body,
-    ParseIntPipe,
-    UseGuards,
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Param,
+  Body,
+  ParseIntPipe,
+  UseGuards,
 } from '@nestjs/common';
 import { PermissionsService } from '../permission/permission.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -20,29 +20,25 @@ import { UpdatePermissionDto } from './dto/update-permission.dto';
 @Roles('ADMIN')
 @Controller('permissions')
 export class PermissionsController {
-    constructor(private readonly permissionsService: PermissionsService) { }
+  constructor(private readonly permissionsService: PermissionsService) {}
 
-    @Get()
-    findAll() {
-        return this.permissionsService.findAll();
-    }
+  @Get()
+  findAll() {
+    return this.permissionsService.findAll();
+  }
 
-    @Post()
-    create(@Body() dto: CreatePermissionDto) {
-        return this.permissionsService.create(dto);
-    }
+  @Post()
+  create(@Body() dto: CreatePermissionDto) {
+    return this.permissionsService.create(dto);
+  }
 
-    @Patch(':id')
-    update(
-        @Param('id', ParseIntPipe) id: number,
-        @Body() dto: UpdatePermissionDto,
-    ) {
-        return this.permissionsService.update(id, dto);
-    }
+  @Patch(':id')
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePermissionDto) {
+    return this.permissionsService.update(id, dto);
+  }
 
-    @Delete(':id')
-    remove(@Param('id', ParseIntPipe) id: number) {
-        return this.permissionsService.remove(id);
-    }
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.permissionsService.remove(id);
+  }
 }
-

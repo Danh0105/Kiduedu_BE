@@ -5,9 +5,9 @@ import { PrizesController } from './prizes.controller';
 import { PrizesService } from './prizes.service';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Prize])],
-    controllers: [PrizesController],
-    providers: [PrizesService],
-    exports: [TypeOrmModule],
+  imports: [TypeOrmModule.forFeature([Prize])],
+  controllers: [PrizesController],
+  providers: [PrizesService],
+  exports: [TypeOrmModule],
 })
-export class PrizesModule { }
+export class PrizesModule {}

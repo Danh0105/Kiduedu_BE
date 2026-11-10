@@ -1,0 +1,61 @@
+import type { Relation } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 'typeorm';
+import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-receipt.entity';
+import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
+// import { ProductVariant } from '...'; // nếu sau này có entity cho variant
+
+@Entity('inventory_receipt_items')
+export class InventoryReceiptItem {
+  @PrimaryGeneratedColumn({
+    type: 'bigint',
+    name: 'item_id',
+  })
+  itemId: number;
+
+  @Column('bigint', {
+    name: 'receipt_id',
+  })
+  receiptId: number;
+
+  @Column('int', {
+    name: 'variant_id',
+    nullable: true,
+  })
+  variantId: number | null;
+
+  @Column('int', {
+    name: 'quantity',
+  })
+  quantity: number;
+
+  @Column('numeric', {
+    name: 'unit_cost',
+    precision: 18,
+    scale: 2,
+  })
+  unitCost: number;
+
+  @Column('numeric', {
+    name: 'line_total',
+    precision: 18,
+    scale: 2,
+  })
+  lineTotal: number;
+
+  @Column('timestamptz', {
+    name: 'created_at',
+    default: () => 'CURRENT_TIMESTAMP',
+  })
+  createdAt: Date;
+
+  // ------------ Relations (tuỳ chọn, nếu muốn dùng) ------------
+  @ManyToOne(() => InventoryReceipt, (r) => r.items, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'receipt_id' })
+  receipt: Relation<InventoryReceipt>;
+
+  @ManyToOne(() => ProductVariant, (v) => v.receiptItems, {
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({ name: 'variant_id' })
+  variant: Relation<ProductVariant>;
+}

@@ -5,19 +5,19 @@ import { Feedback } from './feedback.entity';
 
 @Injectable()
 export class FeedbackService {
-    constructor(
-        @InjectRepository(Feedback)
-        private readonly feedbackRepo: Repository<Feedback>,
-    ) { }
+  constructor(
+    @InjectRepository(Feedback)
+    private readonly feedbackRepo: Repository<Feedback>,
+  ) {}
 
-    findAll() {
-        return this.feedbackRepo.find({
-            order: { createdAt: 'DESC' },
-        });
-    }
+  findAll() {
+    return this.feedbackRepo.find({
+      order: { createdAt: 'DESC' },
+    });
+  }
 
-    async create(data: Partial<Feedback>) {
-        const feedback = this.feedbackRepo.create(data);
-        return await this.feedbackRepo.save(feedback);
-    }
+  async create(data: Partial<Feedback>) {
+    const feedback = this.feedbackRepo.create(data);
+    return await this.feedbackRepo.save(feedback);
+  }
 }

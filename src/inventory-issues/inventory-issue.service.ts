@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
@@ -12,141 +12,133 @@ import { InventoryDailySnapshotService } from 'src/inventory-daily-snapshot/inve
 
 @Injectable()
 export class InventoryIssueService {
+  constructor(
+    @InjectRepository(InventoryIssue)
+    private issueRepo: Repository<InventoryIssue>,
 
-    constructor(
-        @InjectRepository(InventoryIssue)
-        private issueRepo: Repository<InventoryIssue>,
+    @InjectRepository(InventoryIssueItem)
+    private itemRepo: Repository<InventoryIssueItem>,
 
-        @InjectRepository(InventoryIssueItem)
-        private itemRepo: Repository<InventoryIssueItem>,
+    @InjectRepository(ProductVariantInventory)
+    private inventoryRepo: Repository<ProductVariantInventory>,
 
-        @InjectRepository(ProductVariantInventory)
-        private inventoryRepo: Repository<ProductVariantInventory>,
+    private transactionService: InventoryTransactionService,
+    private snapshotService: InventoryDailySnapshotService,
 
-        private transactionService: InventoryTransactionService,
-        private snapshotService: InventoryDailySnapshotService,
+    private dataSource: DataSource,
+  ) {}
+  generateIssueCode() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
 
-        private dataSource: DataSource,
-    ) { }
-    generateIssueCode() {
-        const now = new Date();
-        const y = now.getFullYear();
-        const m = String(now.getMonth() + 1).padStart(2, '0');
-        const d = String(now.getDate()).padStart(2, '0');
+    const random = Math.floor(1000 + Math.random() * 9000);
 
-        const random = Math.floor(1000 + Math.random() * 9000);
+    return `XK${y}${m}${d}-${random}`;
+  }
+  async create(dto: CreateIssueDto, user?: unknown) {
+    void user;
 
-        return `XK${y}${m}${d}-${random}`;
-    }
-    async createIssue(dto: CreateIssueDto) {
+    return this.dataSource.transaction(async (manager) => {
+      const issue = manager.create(InventoryIssue, {
+        issueCode: this.generateIssueCode(),
+        warehouseId: dto.warehouseId,
+        issueDate: new Date(),
+        note: dto.note,
+      });
 
-        return this.dataSource.transaction(async manager => {
+      await manager.save(issue);
 
-            const issue = manager.create(InventoryIssue, {
-                issueCode: dto.issueCode || this.generateIssueCode(),
-                warehouseId: dto.warehouseId,
-                issueDate: new Date(),
-                note: dto.note,
-            });
+      for (const item of dto.items) {
+        /**
+         * lock tồn kho
+         */
+        const inventory = await manager
+          .createQueryBuilder(ProductVariantInventory, 'inv')
+          .setLock('pessimistic_write')
+          .where('inv.variant_id = :variantId', {
+            variantId: item.variantId,
+          })
+          .andWhere('inv.warehouse_id = :warehouseId', {
+            warehouseId: dto.warehouseId,
+          })
+          .getOne();
 
-            await manager.save(issue);
+        if (!inventory || inventory.stockQuantity < item.quantity) {
+          throw new ConflictException(`Không đủ tồn kho cho sản phẩm ${item.variantId}`);
+        }
 
-            for (const item of dto.items) {
+        const beforeStock = inventory.stockQuantity;
 
-                /**
-                 * lock tồn kho
-                 */
-                const inventory = await manager
-                    .createQueryBuilder(ProductVariantInventory, 'inv')
-                    .setLock('pessimistic_write')
-                    .where('inv.variant_id = :variantId', {
-                        variantId: item.variantId,
-                    })
-                    .andWhere('inv.warehouse_id = :warehouseId', {
-                        warehouseId: dto.warehouseId,
-                    })
-                    .getOne();
+        /**
+         * trừ tồn kho
+         */
+        inventory.stockQuantity -= item.quantity;
 
-                if (!inventory || inventory.stockQuantity < item.quantity) {
-                    throw new BadRequestException(
-                        `Không đủ tồn kho cho sản phẩm ${item.variantId}`,
-                    );
-                }
+        await manager.save(inventory);
 
-                const beforeStock = inventory.stockQuantity;
-
-                /**
-                 * trừ tồn kho
-                 */
-                inventory.stockQuantity -= item.quantity;
-
-                await manager.save(inventory);
-
-                /**
-                 * lưu item
-                 */
-                const issueItem = manager.create(InventoryIssueItem, {
-                    issueId: issue.issueId,
-                    variantId: item.variantId,
-                    quantity: item.quantity,
-                });
-
-                await manager.save(issueItem);
-
-                /**
-                 * log transaction
-                 */
-                await this.transactionService.log(manager, {
-
-                    variantId: item.variantId,
-
-                    warehouseId: dto.warehouseId,
-
-                    transactionType: 'EXPORT',
-
-                    referenceType: 'ISSUE',
-
-                    referenceId: issue.issueId,
-
-                    quantity: -item.quantity,
-
-                    stockBefore: beforeStock,
-
-                    stockAfter: inventory.stockQuantity,
-
-                });
-
-                /**
-                 * update snapshot
-                 */
-                await this.snapshotService.updateSnapshot(manager, {
-
-                    variantId: item.variantId,
-
-                    warehouseId: dto.warehouseId,
-
-                    exportQty: item.quantity,
-
-                    stockBefore: beforeStock
-
-                })
-            }
-
-            return issue;
+        /**
+         * lưu item
+         */
+        const issueItem = manager.create(InventoryIssueItem, {
+          issueId: issue.issueId,
+          variantId: item.variantId,
+          quantity: item.quantity,
         });
-    }
 
-    async findAll() {
-        return this.issueRepo.find({
-            relations: ['warehouse'],
-            order: { issueDate: 'DESC' },
-        });
-    }
+        await manager.save(issueItem);
 
-    async findOne(id: number) {
-        return this.issueRepo.findOne({
-            where: { issueId: id },
-            relations: ['items'],
+        /**
+         * log transaction
+         */
+        await this.transactionService.log(manager, {
+          variantId: item.variantId,
+
+          warehouseId: dto.warehouseId,
+
+          transactionType: 'EXPORT',
+
+          referenceType: 'ISSUE',
+
+          referenceId: issue.issueId,
+
+          quantity: -item.quantity,
+
+          stockBefore: beforeStock,
+
+          stockAfter: inventory.stockQuantity,
         });
-    }
+
+        /**
+         * update snapshot
+         */
+        await this.snapshotService.updateSnapshot(manager, {
+          variantId: item.variantId,
+
+          warehouseId: dto.warehouseId,
+
+          exportQty: item.quantity,
+
+          stockBefore: beforeStock,
+        });
+      }
+
+      return issue;
+    });
+  }
+
+  async findAll() {
+    return this.issueRepo.find({
+      relations: { warehouse: true },
+      order: { issueDate: 'DESC' },
+    });
+  }
+
+  async findOne(id: number) {
+    return this.issueRepo.findOne({
+      where: { issueId: id },
+      relations: { items: true },
+    });
+  }
 }

@@ -1,14 +1,6 @@
-import {
-  Injectable,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-  Repository,
-  DataSource,
-  EntityManager,
-} from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 
 import { Order } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
@@ -37,7 +29,7 @@ export class OrdersService {
     private readonly dataSource: DataSource,
 
     private readonly adminActivityService: AdminActivityService,
-  ) { }
+  ) {}
 
   // ===============================
   // CREATE ORDER
@@ -58,12 +50,8 @@ export class OrdersService {
       status: OrderStatus.Pending,
 
       paymentMethod: data.paymentMethod ?? 'cod',
-      paymentStatus:
-        data.paymentMethod === 'cod'
-          ? 'Pending'
-          : 'Pending',
+      paymentStatus: data.paymentMethod === 'cod' ? 'Pending' : 'Pending',
     });
-
 
     const savedOrder = await this.ordersRepo.save(order);
 
@@ -92,78 +80,66 @@ export class OrdersService {
     adminId: number,
     req: Request,
   ): Promise<Order> {
-
     let prevStatus: OrderStatus;
 
-    const updatedOrder = await this.dataSource.transaction(
-      async (manager) => {
-        const order = await manager.getRepository(Order).findOne({
-          where: { orderId: id },
-          relations: ['items', 'items.variant'],
-        });
+    const updatedOrder = await this.dataSource.transaction(async (manager) => {
+      const order = await manager.getRepository(Order).findOne({
+        where: { orderId: id },
+        relations: { items: { variant: true } },
+      });
 
-        if (!order) {
-          throw new NotFoundException('Order not found');
-        }
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
 
-        prevStatus = order.status as OrderStatus;
+      prevStatus = order.status as OrderStatus;
 
-        if (!canTransition(prevStatus, nextStatus)) {
-          throw new BadRequestException(
-            `Không thể chuyển đơn từ ${prevStatus} sang ${nextStatus}`,
-          );
-        }
+      if (!canTransition(prevStatus, nextStatus)) {
+        throw new BadRequestException(`Không thể chuyển đơn từ ${prevStatus} sang ${nextStatus}`);
+      }
 
-
-
-        // ===============================
-        // CONFIRMED → CANCELLED : HOÀN TỒN
-        // ===============================
-        if (
-          prevStatus === OrderStatus.Confirmed &&
-          nextStatus === OrderStatus.Cancelled
-        ) {
-          await this.inventoryService.create({
-            type: "import",
+      // ===============================
+      // CONFIRMED → CANCELLED : HOÀN TỒN
+      // ===============================
+      if (prevStatus === OrderStatus.Confirmed && nextStatus === OrderStatus.Cancelled) {
+        await this.inventoryService.create(
+          {
+            type: 'import',
             date: new Date(),
             supplierId: null,
             referenceNo: `ORDER-${order.orderId}`,
-            note: "Hoàn tồn do huỷ đơn hàng",
+            note: 'Hoàn tồn do huỷ đơn hàng',
             items: order.items.map((i) => ({
               variantId: i.variant!.variantId,
               quantity: i.quantity,
               unitCost: i.pricePerUnit,
             })),
-          });
-        }
+          },
+          manager,
+        );
+      }
 
-        // ===============================
-        // ADMIN ACTIVITY LOG (SAU TRANSACTION)
-        // ===============================
-        await this.adminActivityService.log({
-          adminId: adminId,
-          action: AdminAction.CHANGE_STATUS,
-          module: AdminModule.ORDER,
-          targetId: id,
-          description: `Đổi trạng thái đơn #${id}: ${prevStatus} → ${nextStatus}`,
-          req,
-        });
-        order.status = nextStatus;
-        return manager.getRepository(Order).save(order);
-      },
-    );
+      // ===============================
+      // ADMIN ACTIVITY LOG (SAU TRANSACTION)
+      // ===============================
+      await this.adminActivityService.log({
+        adminId: adminId,
+        action: AdminAction.CHANGE_STATUS,
+        module: AdminModule.ORDER,
+        targetId: id,
+        description: `Đổi trạng thái đơn #${id}: ${prevStatus} → ${nextStatus}`,
+        req,
+      });
+      order.status = nextStatus;
+      return manager.getRepository(Order).save(order);
+    });
     return updatedOrder;
   }
-
-
 
   // ===============================
   // PHIẾU XUẤT KHO
   // ===============================
-  private async createExportReceipt(
-    manager: EntityManager,
-    order: Order,
-  ) {
+  private async createExportReceipt(manager: EntityManager, order: Order) {
     const receipt = manager.getRepository(InventoryReceipt).create({
       receiptCode: `XK-${order.orderId}-${Date.now()}`,
       receiptDate: new Date(),
@@ -181,9 +157,7 @@ export class OrdersService {
       const lineTotal = item.quantity * item.pricePerUnit;
       total += lineTotal;
       if (!item.variant) {
-        throw new BadRequestException(
-          `OrderItem thiếu variant (orderId=${order.orderId})`,
-        );
+        throw new BadRequestException(`OrderItem thiếu variant (orderId=${order.orderId})`);
       }
 
       return manager.getRepository(InventoryReceiptItem).create({
@@ -204,10 +178,7 @@ export class OrdersService {
   // ===============================
   // PHIẾU NHẬP KHO (HOÀN TỒN)
   // ===============================
-  private async createRestoreReceipt(
-    manager: EntityManager,
-    order: Order,
-  ) {
+  private async createRestoreReceipt(manager: EntityManager, order: Order) {
     const receipt = manager.getRepository(InventoryReceipt).create({
       receiptCode: `NT-${order.orderId}-${Date.now()}`,
       receiptDate: new Date(),
@@ -225,9 +196,7 @@ export class OrdersService {
       const lineTotal = item.quantity * item.pricePerUnit;
       total += lineTotal;
       if (!item.variant) {
-        throw new BadRequestException(
-          `OrderItem thiếu variant (orderId=${order.orderId})`,
-        );
+        throw new BadRequestException(`OrderItem thiếu variant (orderId=${order.orderId})`);
       }
 
       return manager.getRepository(InventoryReceiptItem).create({
@@ -260,7 +229,7 @@ export class OrdersService {
     const qb = this.ordersRepo
       .createQueryBuilder('o')
       .leftJoin('o.user', 'u')
-      .leftJoin('u.profileBusiness', 'ub') // 🔥 thêm dòng này
+      .leftJoin('u.profile_business', 'ub') // 🔥 thêm dòng này
       .leftJoin('o.items', 'oi')
       .leftJoin('oi.variant', 'v')
       .leftJoin('v.product', 'pr')
@@ -342,10 +311,9 @@ export class OrdersService {
     }
 
     if (filters?.q) {
-      qb.andWhere(
-        `(CAST(o.orderId AS TEXT) ILIKE :q OR u.username ILIKE :q OR u.email ILIKE :q)`,
-        { q: `%${filters.q}%` },
-      );
+      qb.andWhere(`(CAST(o.orderId AS TEXT) ILIKE :q OR u.username ILIKE :q OR u.email ILIKE :q)`, {
+        q: `%${filters.q}%`,
+      });
     }
 
     /* ================= PAGINATION ================= */
@@ -356,7 +324,7 @@ export class OrdersService {
 
     /* ================= MAP RESPONSE ================= */
 
-    const mapped = orders.map(order => ({
+    const mapped = orders.map((order) => ({
       orderId: order.orderId,
       subtotal: order.subtotal,
       discountAmount: order.discountAmount,
@@ -375,10 +343,10 @@ export class OrdersService {
         business:
           order.user?.customer_type === 'business'
             ? {
-              companyName: order.user.profileBusiness?.company_name,
-              taxId: order.user.profileBusiness?.tax_id,
-              businessEmail: order.user.profileBusiness?.email,
-            }
+                companyName: order.user.profile_business?.company_name,
+                taxId: order.user.profile_business?.tax_id,
+                businessEmail: order.user.profile_business?.email,
+              }
             : null,
       },
       shippingAddress: {
@@ -389,7 +357,7 @@ export class OrdersService {
         district: order.shippingAddress?.district,
         city: order.shippingAddress?.city,
       },
-      items: order.items?.map(item => ({
+      items: order.items?.map((item) => ({
         orderItemId: item.orderItemId,
         variantId: item.variant?.variantId,
         productId: item.variant?.product?.productId,
@@ -416,15 +384,11 @@ export class OrdersService {
   async findOne(id: number): Promise<Order> {
     const order = await this.ordersRepo.findOne({
       where: { orderId: id },
-      relations: [
-        'items',
-        'items.variant',
-        'items.variant.product',
-        'user',
-        'user.profileBusiness',
-        'promotion',
-
-      ],
+      relations: {
+        items: { variant: { product: true } },
+        user: { profile_business: true },
+        promotion: true,
+      },
     });
 
     if (!order) {
@@ -437,22 +401,14 @@ export class OrdersService {
     const order = await this.findOne(id);
 
     if (order.status !== OrderStatus.Pending) {
-      throw new BadRequestException(
-        'Chỉ được xoá đơn hàng ở trạng thái Pending',
-      );
+      throw new BadRequestException('Chỉ được xoá đơn hàng ở trạng thái Pending');
     }
     await this.ordersRepo.remove(order);
   }
   async findByCode(code: number): Promise<Order | null> {
     return this.ordersRepo.findOne({
       where: { orderId: code },
-      relations: [
-        'items',
-        'items.variant',
-        'items.variant.product',
-        'shippingAddress',
-        'user',
-      ],
+      relations: { items: { variant: { product: true } }, shippingAddress: true, user: true },
     });
   }
 
@@ -474,99 +430,79 @@ export class OrdersService {
       totalRevenue: Number(result.totalRevenue || 0),
       totalOrders,
       completedOrders,
-      successRate:
-        totalOrders === 0 ? 0 : (completedOrders / totalOrders) * 100,
+      successRate: totalOrders === 0 ? 0 : (completedOrders / totalOrders) * 100,
       totalDiscount: Number(result.totalDiscount || 0),
     };
   }
 
   async revenueByDate(from: string, to: string) {
-
     return this.ordersRepo
-      .createQueryBuilder("o")
+      .createQueryBuilder('o')
 
-      .select(
-        `TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
-        "date"
-      )
+      .select(`TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`, 'date')
 
-      .addSelect("SUM(o.totalAmount)", "revenue")
+      .addSelect('SUM(o.totalAmount)', 'revenue')
 
-      .addSelect("COUNT(o.orderId)", "orders")
+      .addSelect('COUNT(o.orderId)', 'orders')
 
-      .where("o.status = :status", { status: "Completed" })
+      .where('o.status = :status', { status: 'Completed' })
 
-      .andWhere(
-        "o.orderDate >= :from AND o.orderDate < :to::date + INTERVAL '1 day'",
-        { from, to }
-      )
+      .andWhere("o.orderDate >= :from AND o.orderDate < :to::date + INTERVAL '1 day'", { from, to })
 
-      .groupBy(
-        `TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`
-      )
+      .groupBy(`TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`)
 
-      .orderBy(
-        `TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
-        "ASC"
-      )
+      .orderBy(`TO_CHAR(o.orderDate AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`, 'ASC')
 
       .getRawMany();
   }
   async priceChart(from: string, to: string) {
     return this.ordersRepo
-      .createQueryBuilder("o")
-      .leftJoin("o.items", "oi")
+      .createQueryBuilder('o')
+      .leftJoin('o.items', 'oi')
 
-      .select("DATE(o.orderDate)", "date")
+      .select('DATE(o.orderDate)', 'date')
 
-      .addSelect("AVG(oi.pricePerUnit)", "avgSellPrice")
+      .addSelect('AVG(oi.pricePerUnit)', 'avgSellPrice')
 
-      .addSelect("AVG(oi.costPrice)", "avgCostPrice")
+      .addSelect('AVG(oi.costPrice)', 'avgCostPrice')
 
-      .where("o.status = :status", { status: "Completed" })
+      .where('o.status = :status', { status: 'Completed' })
 
-      .andWhere("o.orderDate BETWEEN :from AND :to", { from, to })
+      .andWhere('o.orderDate BETWEEN :from AND :to', { from, to })
 
-      .groupBy("DATE(o.orderDate)")
+      .groupBy('DATE(o.orderDate)')
 
-      .orderBy("DATE(o.orderDate)", "ASC")
+      .orderBy('DATE(o.orderDate)', 'ASC')
 
       .getRawMany();
   }
   async profitByProduct(from?: string, to?: string) {
-
     const qb = this.ordersRepo
-      .createQueryBuilder("o")
-      .innerJoin("o.items", "oi")
-      .innerJoin("oi.variant", "pv")
-      .innerJoin("pv.product", "p")
+      .createQueryBuilder('o')
+      .innerJoin('o.items', 'oi')
+      .innerJoin('oi.variant', 'pv')
+      .innerJoin('pv.product', 'p')
 
-      .select("p.productId", "productId")
-      .addSelect("p.productName", "product")
+      .select('p.productId', 'productId')
+      .addSelect('p.productName', 'product')
 
-      .addSelect("SUM(oi.quantity)", "sold")
+      .addSelect('SUM(oi.quantity)', 'sold')
 
-      .addSelect(
-        "SUM(oi.quantity * COALESCE(oi.pricePerUnit,0))",
-        "revenue"
-      )
+      .addSelect('SUM(oi.quantity * COALESCE(oi.pricePerUnit,0))', 'revenue')
 
-      .addSelect(
-        "SUM(oi.quantity * COALESCE(oi.costPrice,0))",
-        "cost"
-      )
+      .addSelect('SUM(oi.quantity * COALESCE(oi.costPrice,0))', 'cost')
 
       .addSelect(
-        "SUM(oi.quantity * (COALESCE(oi.pricePerUnit,0) - COALESCE(oi.costPrice,0)))",
-        "profit"
+        'SUM(oi.quantity * (COALESCE(oi.pricePerUnit,0) - COALESCE(oi.costPrice,0)))',
+        'profit',
       )
 
-      .where("o.status = :status", { status: "Completed" })
+      .where('o.status = :status', { status: 'Completed' })
 
-      .groupBy("p.productId")
-      .addGroupBy("p.productName")
+      .groupBy('p.productId')
+      .addGroupBy('p.productName')
 
-      .orderBy("profit", "DESC");
+      .orderBy('profit', 'DESC');
 
     return qb.getRawMany();
   }
@@ -587,20 +523,18 @@ export class OrdersService {
       .getRawMany();
   }
   async confirmOrder(orderId: number, items: any[]) {
-
     return this.dataSource.transaction(async (manager) => {
-
       const order = await manager.findOne(Order, {
         where: { orderId },
-        relations: ["items", "items.variant"]
+        relations: { items: { variant: true } },
       });
 
       if (!order) {
-        throw new NotFoundException("Không tìm thấy đơn hàng");
+        throw new NotFoundException('Không tìm thấy đơn hàng');
       }
 
       if (order.status !== OrderStatus.Pending) {
-        throw new BadRequestException("Đơn đã xử lý");
+        throw new BadRequestException('Đơn đã xử lý');
       }
 
       /* ===============================
@@ -614,9 +548,7 @@ export class OrdersService {
         });
 
         if (!stock) {
-          throw new BadRequestException(
-            `Không tìm thấy tồn kho cho variant ${item.variantId}`,
-          );
+          throw new BadRequestException(`Không tìm thấy tồn kho cho variant ${item.variantId}`);
         }
 
         if (!warehouseId) {
@@ -625,9 +557,7 @@ export class OrdersService {
 
         // optional: check cùng warehouse
         if (warehouseId !== stock.warehouseId) {
-          throw new BadRequestException(
-            'Các sản phẩm không cùng warehouse',
-          );
+          throw new BadRequestException('Các sản phẩm không cùng warehouse');
         }
       }
       if (!warehouseId) {
@@ -636,12 +566,12 @@ export class OrdersService {
       const receipt = manager.create(InventoryReceipt, {
         receiptCode: `PXK-${order.orderId}-${Date.now()}`,
         receiptDate: new Date(),
-        type: "export",
+        type: 'export',
         supplierId: null,
         warehouseId: warehouseId,
         referenceNo: `ORDER-${order.orderId}`,
-        note: "Xuất kho theo đơn hàng",
-        totalAmount: 0
+        note: 'Xuất kho theo đơn hàng',
+        totalAmount: 0,
       });
 
       const savedReceipt = await manager.save(receipt);
@@ -653,12 +583,12 @@ export class OrdersService {
       =============================== */
 
       for (const item of items) {
-
         const { variantId, unitCost, quantity } = item;
 
         /* ---------- tìm batch ---------- */
 
-        const batch = await manager.query(`
+        const batch = await manager.query(
+          `
         SELECT *
         FROM inventory_batches
         WHERE variant_id = $1
@@ -666,53 +596,55 @@ export class OrdersService {
         AND remaining_quantity > 0
         ORDER BY created_at ASC
         LIMIT 1
-      `, [variantId, unitCost]);
+      `,
+          [variantId, unitCost],
+        );
 
         if (!batch.length) {
-          throw new BadRequestException(
-            `Không còn tồn kho với giá ${unitCost}`
-          );
+          throw new BadRequestException(`Không còn tồn kho với giá ${unitCost}`);
         }
 
         const remain = Number(batch[0].remaining_quantity);
 
         if (remain < quantity) {
-          throw new BadRequestException(
-            `Không đủ tồn kho cho biến thể ${variantId}`
-          );
+          throw new BadRequestException(`Không đủ tồn kho cho biến thể ${variantId}`);
         }
 
         /* ---------- trừ batch ---------- */
 
-        await manager.query(`
+        await manager.query(
+          `
         UPDATE inventory_batches
         SET remaining_quantity = remaining_quantity - $1
         WHERE batch_id = $2
-      `, [quantity, batch[0].batch_id]);
+      `,
+          [quantity, batch[0].batch_id],
+        );
 
         /* ---------- trừ tồn tổng ---------- */
 
-        await manager.query(`
+        await manager.query(
+          `
         UPDATE product_variant_inventory
         SET stock_quantity = stock_quantity - $1,
             safety_stock = safety_stock - $1
         WHERE variant_id = $2
-      `, [quantity, variantId]);
+      `,
+          [quantity, variantId],
+        );
 
         /* ---------- lưu cost_price ---------- */
 
-        await manager.query(`
+        await manager.query(
+          `
         UPDATE order_items
         SET cost_price = $1,
             batch_id = $2
         WHERE order_id = $3
         AND variant_id = $4
-      `, [
-          unitCost,
-          batch[0].batch_id,
-          orderId,
-          variantId
-        ]);
+      `,
+          [unitCost, batch[0].batch_id, orderId, variantId],
+        );
 
         /* ---------- tạo receipt item ---------- */
 
@@ -723,13 +655,12 @@ export class OrdersService {
           variantId: variantId,
           quantity: quantity,
           unitCost: unitCost,
-          lineTotal: lineTotal
+          lineTotal: lineTotal,
         });
 
         await manager.save(receiptItem);
 
         totalAmount += lineTotal;
-
       }
 
       /* ===============================
@@ -747,14 +678,14 @@ export class OrdersService {
       await manager.save(order);
 
       return {
-        message: "Xác nhận đơn hàng thành công",
-        receiptId: savedReceipt.receiptId
+        message: 'Xác nhận đơn hàng thành công',
+        receiptId: savedReceipt.receiptId,
       };
-
     });
   }
   async getAvailableBatches(variantId: number) {
-    return this.dataSource.query(`
+    return this.dataSource.query(
+      `
       SELECT 
         batch_id,
         unit_cost,
@@ -763,6 +694,8 @@ export class OrdersService {
       WHERE variant_id = $1
       AND remaining_quantity > 0
       ORDER BY created_at ASC
-  `, [variantId]);
+  `,
+      [variantId],
+    );
   }
 }

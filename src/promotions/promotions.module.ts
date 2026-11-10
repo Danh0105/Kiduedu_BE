@@ -14,4 +14,4 @@ import { PromotionBannerService } from './promotion-banner.service';
   providers: [PromotionsService, PromotionBannerService],
   exports: [PromotionsService],
 })
-export class PromotionsModule { }
+export class PromotionsModule {}

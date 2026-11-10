@@ -8,16 +8,14 @@ import { SettingsService } from '../settings/services/setting-email.service';
 export class EmailQueueProcessor extends WorkerHost {
   private transporterCache: Transporter | null = null;
 
-  constructor(
-    private readonly settingsService: SettingsService
-  ) {
+  constructor(private readonly settingsService: SettingsService) {
     super();
   }
 
   /* =================== QUEUE PROCESS =================== */
 
   async process(job: Job<any>) {
-    console.log("WORKER RECEIVED JOB →", job.name, job.data);
+    console.log('WORKER RECEIVED JOB →', job.name, job.data);
 
     switch (job.name) {
       case 'sendVerifyEmail':
@@ -31,7 +29,6 @@ export class EmailQueueProcessor extends WorkerHost {
     }
   }
 
-
   /* =======================================================
      CREATE TRANSPORTER (reuse để tránh lỗi overload)
   ======================================================== */
@@ -39,10 +36,10 @@ export class EmailQueueProcessor extends WorkerHost {
   private async getTransporter(user: string, pass: string): Promise<Transporter> {
     if (!this.transporterCache) {
       this.transporterCache = nodemailer.createTransport({
-        host: "smtp.gmail.com",
+        host: 'smtp.gmail.com',
         port: 465,
         secure: true,
-        auth: { user, pass }
+        auth: { user, pass },
       });
     }
     return this.transporterCache;
@@ -53,35 +50,34 @@ export class EmailQueueProcessor extends WorkerHost {
   ======================================================== */
 
   private async sendVerifyEmail(email: string, token: string): Promise<SentMessageInfo | void> {
-    const MAIL_USER = await this.settingsService.get("MAIL_USER_SENT");
-    const MAIL_PASS = await this.settingsService.get("MAIL_PASS_SENT");
+    const MAIL_USER = await this.settingsService.get('MAIL_USER_SENT');
+    const MAIL_PASS = await this.settingsService.get('MAIL_PASS_SENT');
 
     if (!MAIL_USER || !MAIL_PASS) {
-      console.error("❌ MAIL_USER / MAIL_PASS thiếu trong DB");
+      console.error('❌ MAIL_USER / MAIL_PASS thiếu trong DB');
       return;
     }
 
     const transporter = await this.getTransporter(MAIL_USER, MAIL_PASS);
 
     try {
-      console.log("🔍 Checking SMTP connection...");
+      console.log('🔍 Checking SMTP connection...');
       await transporter.verify();
-      console.log("✅ SMTP READY!");
+      console.log('✅ SMTP READY!');
 
       const link = `https://www.kidoedu.vn/users/verify-email?token=${token}`;
 
       const result = await transporter.sendMail({
         from: `Kido <${MAIL_USER}>`,
         to: email,
-        subject: "Xác thực email tài khoản",
-        html: this.buildVerifyEmailHTML(link)
+        subject: 'Xác thực email tài khoản',
+        html: this.buildVerifyEmailHTML(link),
       });
 
-      console.log("📨 VERIFY EMAIL SENT →", result.accepted);
+      console.log('📨 VERIFY EMAIL SENT →', result.accepted);
       return result;
-
     } catch (err) {
-      console.error("❌ EMAIL ERROR:", err);
+      console.error('❌ EMAIL ERROR:', err);
     }
   }
 
@@ -155,11 +151,11 @@ export class EmailQueueProcessor extends WorkerHost {
   ======================================================== */
 
   private async sendOrderSuccessNotify(data: any): Promise<SentMessageInfo | void> {
-    const MAIL_USER = await this.settingsService.get("MAIL_USER");
-    const MAIL_PASS = await this.settingsService.get("MAIL_PASS");
+    const MAIL_USER = await this.settingsService.get('MAIL_USER');
+    const MAIL_PASS = await this.settingsService.get('MAIL_PASS');
 
     if (!MAIL_USER || !MAIL_PASS) {
-      console.error("❌ MAIL_NOTIFY / MAIL_PASS thiếu trong DB");
+      console.error('❌ MAIL_NOTIFY / MAIL_PASS thiếu trong DB');
       return;
     }
 
@@ -258,56 +254,42 @@ export class EmailQueueProcessor extends WorkerHost {
     const result = await transporter.sendMail({
       from: `Kido Shop <${MAIL_USER}>`,
       to: MAIL_USER,
-      subject: "🔔 Có đơn hàng mới!",
+      subject: '🔔 Có đơn hàng mới!',
       html,
     });
 
-    console.log("📨 Order notify email sent →", result.accepted);
+    console.log('📨 Order notify email sent →', result.accepted);
     return result;
   }
-  private async sendYepInvitation(data: {
-    email: string;
-    fullName: string;
-    qrCode: string;
-  }) {
-    const MAIL_USER = await this.settingsService.get("MAIL_USER_SENT");
-    const MAIL_PASS = await this.settingsService.get("MAIL_PASS_SENT");
+  private async sendYepInvitation(data: { email: string; fullName: string; qrCode: string }) {
+    const MAIL_USER = await this.settingsService.get('MAIL_USER_SENT');
+    const MAIL_PASS = await this.settingsService.get('MAIL_PASS_SENT');
 
     if (!MAIL_USER || !MAIL_PASS) {
-      console.error("❌ MAIL_USER / MAIL_PASS thiếu trong DB");
+      console.error('❌ MAIL_USER / MAIL_PASS thiếu trong DB');
       return;
     }
 
     const transporter = await this.getTransporter(MAIL_USER, MAIL_PASS);
 
-    const checkinUrl =
-      `https://www.kidoedu.edu.vn/checkin?code=${data.qrCode}`;
+    const checkinUrl = `https://www.kidoedu.edu.vn/checkin?code=${data.qrCode}`;
 
-    const qrImage =
-      `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(checkinUrl)}`;
+    const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(checkinUrl)}`;
 
-    const html = this.buildYepInvitationHTML(
-      data.fullName,
-      checkinUrl,
-      qrImage,
-    );
+    const html = this.buildYepInvitationHTML(data.fullName, checkinUrl, qrImage);
 
     const result = await transporter.sendMail({
       from: `Ichi Skill YEP <${MAIL_USER}>`,
       to: data.email,
-      subject: "🎉 Thư mời tham dự Year End Party 2026",
+      subject: '🎉 Thư mời tham dự Year End Party 2026',
       html,
     });
 
-    console.log("📨 YEP INVITE SENT →", result.accepted);
+    console.log('📨 YEP INVITE SENT →', result.accepted);
     return result;
   }
-  private buildYepInvitationHTML(
-    fullName: string,
-    checkinUrl: string,
-    qrImage: string,
-  ): string {
-    const fileName = `QR-Checkin-${fullName.replace(/\s+/g, "_")}.png`;
+  private buildYepInvitationHTML(fullName: string, checkinUrl: string, qrImage: string): string {
+    const fileName = `QR-Checkin-${fullName.replace(/\s+/g, '_')}.png`;
 
     return `
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:40px 0;">
@@ -436,8 +418,4 @@ color:#6c757d;font-size:13px;">
 </table>
 `;
   }
-
-
-
-
 }

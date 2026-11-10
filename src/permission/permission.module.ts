@@ -5,14 +5,12 @@ import { PermissionsService } from './permission.service';
 import { PermissionsController } from './permission.controller';
 
 @Module({
-    imports: [
-        TypeOrmModule.forFeature([Permission]),
-    ],
-    controllers: [PermissionsController],
-    providers: [PermissionsService],
-    exports: [
-        PermissionsService,
-        TypeOrmModule, // 👈 cho RolesModule dùng Permission repo
-    ],
+  imports: [TypeOrmModule.forFeature([Permission])],
+  controllers: [PermissionsController],
+  providers: [PermissionsService],
+  exports: [
+    PermissionsService,
+    TypeOrmModule, // 👈 cho RolesModule dùng Permission repo
+  ],
 })
-export class PermissionModule { }
+export class PermissionModule {}

@@ -7,7 +7,7 @@ import { Public } from '../auth/public.decorator';
 
 @Controller('categories')
 export class CategoriesController {
-  constructor(private readonly categoriesService: CategoriesService) { }
+  constructor(private readonly categoriesService: CategoriesService) {}
 
   @Public()
   @Post()
@@ -29,22 +29,14 @@ export class CategoriesController {
 
   @Public()
   @Put(':id')
-  async update(
-    @Param('id') id: number,
-    @Body() dto: UpdateCategoryDto,
-  ): Promise<Category> {
+  async update(@Param('id') id: number, @Body() dto: UpdateCategoryDto): Promise<Category> {
     return this.categoriesService.update(+id, dto);
   }
 
   @Patch(':id')
-  async partialUpdate(
-    @Param('id') id: number,
-    @Body() dto: Partial<UpdateCategoryDto>,
-  ) {
+  async partialUpdate(@Param('id') id: number, @Body() dto: Partial<UpdateCategoryDto>) {
     return this.categoriesService.partialUpdate(+id, dto);
   }
-
-
 
   @Public()
   @Delete(':id')

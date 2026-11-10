@@ -13,7 +13,7 @@ export class StatisticsService {
     @InjectRepository(OrderItem) private orderItemsRepo: Repository<OrderItem>,
     @InjectRepository(User) private usersRepo: Repository<User>,
     @InjectRepository(Product) private productsRepo: Repository<Product>,
-  ) { }
+  ) {}
 
   /** Doanh thu theo tháng */
   async revenueByMonth(year: number) {

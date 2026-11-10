@@ -10,11 +10,10 @@ export class CategoriesService {
   constructor(
     @InjectRepository(Category)
     private readonly categoryRepo: Repository<Category>,
-  ) { }
+  ) {}
 
   /** 🆕 Tạo danh mục mới */
   async create(dto: CreateCategoryDto): Promise<Category> {
-
     const category = this.categoryRepo.create({
       categoryName: dto.categoryName,
 
@@ -27,9 +26,7 @@ export class CategoriesService {
         where: { categoryId: dto.parentCategoryId },
       });
       if (!parent) {
-        throw new NotFoundException(
-          `Parent category ID ${dto.parentCategoryId} không tồn tại.`,
-        );
+        throw new NotFoundException(`Parent category ID ${dto.parentCategoryId} không tồn tại.`);
       }
       category.parent = parent;
     }
@@ -40,7 +37,7 @@ export class CategoriesService {
   /** 📜 Lấy toàn bộ danh mục */
   async findAll(): Promise<Category[]> {
     return this.categoryRepo.find({
-      relations: ['parent', 'children', 'products'],
+      relations: { parent: true, children: true, products: true },
       order: { categoryName: 'ASC' },
     });
   }
@@ -49,7 +46,7 @@ export class CategoriesService {
   async findOne(id: number): Promise<Category> {
     const category = await this.categoryRepo.findOne({
       where: { categoryId: id },
-      relations: ['parent', 'children'],
+      relations: { parent: true, children: true },
     });
     if (!category) {
       throw new NotFoundException(`Category ID ${id} không tồn tại.`);
@@ -61,10 +58,8 @@ export class CategoriesService {
   async update(id: number, dto: UpdateCategoryDto): Promise<Category> {
     const category = await this.findOne(id);
 
-    if (dto.categoryName !== undefined)
-      category.categoryName = dto.categoryName;
-    if (dto.description !== undefined)
-      category.description = dto.description;
+    if (dto.categoryName !== undefined) category.categoryName = dto.categoryName;
+    if (dto.description !== undefined) category.description = dto.description;
 
     if (dto.parentCategoryId !== undefined) {
       if (dto.parentCategoryId === null) {
@@ -74,9 +69,7 @@ export class CategoriesService {
           where: { categoryId: dto.parentCategoryId },
         });
         if (!parent)
-          throw new NotFoundException(
-            `Parent category ID ${dto.parentCategoryId} không tồn tại.`,
-          );
+          throw new NotFoundException(`Parent category ID ${dto.parentCategoryId} không tồn tại.`);
         category.parent = parent;
       }
     }

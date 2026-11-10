@@ -12,7 +12,7 @@ module.exports = {
       exec_mode: "fork",         // ❗ Tránh race condition queue
 
       node_args: [
-        "-r", "/var/www/kidoedu/be/dist/crypto-polyfill.js",
+        "-r", "/var/www/kidoedu/be/dist/scripts/crypto-polyfill.js",
         "--enable-source-maps"
       ],
 

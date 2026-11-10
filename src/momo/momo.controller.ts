@@ -4,11 +4,10 @@ import { MomoIpnDto } from './momo.dto';
 
 @Controller('momo')
 export class MomoController {
-  constructor(private readonly momoService: MomoService) { }
+  constructor(private readonly momoService: MomoService) {}
 
   @Post('create-payment')
   async createPayment(@Body() body: { amount: number; orderId: number }) {
-
     return this.momoService.createPayment(body.amount, body.orderId);
   }
   @Post('payment-notify')
@@ -16,5 +15,4 @@ export class MomoController {
   async momoIpn(@Body() body: MomoIpnDto) {
     await this.momoService.handlePaymentNotify(body);
   }
-
 }

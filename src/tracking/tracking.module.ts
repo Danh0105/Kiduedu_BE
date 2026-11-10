@@ -6,14 +6,12 @@ import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([PageView])],
-    providers: [TrackingService],
-    controllers: [TrackingController],
+  imports: [TypeOrmModule.forFeature([PageView])],
+  providers: [TrackingService],
+  controllers: [TrackingController],
 })
 export class TrackingModule {
-    configure(consumer: MiddlewareConsumer) {
-        consumer
-            .apply(TrackingMiddleware)
-            .forRoutes({ path: '*', method: RequestMethod.ALL });
-    }
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(TrackingMiddleware).forRoutes({ path: '{*path}', method: RequestMethod.ALL });
+  }
 }

@@ -10,7 +10,6 @@ import { MomoIpnDto } from './momo.dto';
 
 @Injectable()
 export class MomoService {
-
   private partnerCode: string;
   private accessKey: string;
   private secretKey: string;
@@ -25,7 +24,6 @@ export class MomoService {
     this.accessKey = this.configService.get<string>('MOMO_ACCESS_KEY', '');
     this.secretKey = this.configService.get<string>('MOMO_SECRET_KEY', '');
     this.endpoint = 'https://payment.momo.vn/v2/gateway/api/create';
-
   }
 
   async createPayment(amount: number, orderId: number) {
@@ -106,7 +104,7 @@ export class MomoService {
 
     // Idempotent
     if (order.paymentStatus === 'Paid') return;
-    console.log("result", body.resultCode);
+    console.log('result', body.resultCode);
 
     if (body.resultCode === 0) {
       order.paymentStatus = 'Paid';
@@ -140,6 +138,4 @@ export class MomoService {
 
     return signature === body.signature;
   }
-
-
 }

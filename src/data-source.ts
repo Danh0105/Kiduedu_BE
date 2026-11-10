@@ -2,13 +2,12 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
 import path from 'path';
+import { DATABASE_ENTITIES } from './database/entities';
 
 const isProd = process.env.NODE_ENV === 'production';
 
 // Globs cho DEV (ts) và PROD (js)
-const entities = isProd
-  ? [path.resolve(__dirname, '**/*.entity.js')]
-  : [path.resolve(__dirname, '**/*.entity.ts')];
+const entities = DATABASE_ENTITIES;
 
 const migrations = isProd
   ? [path.resolve(__dirname, 'migrations/*.js')]
@@ -41,5 +40,5 @@ export default new DataSource({
   },
 
   // Nếu Postgres local không bật SSL
-  ssl: false,
+  ssl: process.env.POSTGRES_SSL === 'true' ? { rejectUnauthorized: true } : false,
 });

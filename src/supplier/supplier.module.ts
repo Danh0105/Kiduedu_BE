@@ -6,9 +6,9 @@ import { SupplierService } from './supplier.service';
 import { Supplier } from './supplier.entity';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Supplier])],
-    controllers: [SupplierController],
-    providers: [SupplierService],
-    exports: [SupplierService],
+  imports: [TypeOrmModule.forFeature([Supplier])],
+  controllers: [SupplierController],
+  providers: [SupplierService],
+  exports: [SupplierService],
 })
-export class SupplierModule { }
+export class SupplierModule {}

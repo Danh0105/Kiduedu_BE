@@ -11,12 +11,12 @@ export class CartService {
   constructor(
     @InjectRepository(Cart) private readonly cartRepo: Repository<Cart>,
     @InjectRepository(CartItem) private readonly cartItemRepo: Repository<CartItem>,
-  ) { }
+  ) {}
 
   async getCartByUser(userId: number): Promise<Cart> {
     const cart = await this.cartRepo.findOne({
       where: { user: { user_id: userId } },
-      relations: ['items', 'items.product'],
+      relations: { items: { product: true } },
     });
 
     if (!cart) {
@@ -32,7 +32,7 @@ export class CartService {
 
     let item = await this.cartItemRepo.findOne({
       where: { cart: { cart_id: cart.cart_id }, product: { productId: productId } },
-      relations: ['product'],
+      relations: { product: true },
     });
 
     if (item) {

@@ -8,56 +8,56 @@ import { UpdateInventoryBatchDto } from './dto/update-inventory-batch.dto';
 
 @Injectable()
 export class InventoryBatchService {
-    constructor(
-        @InjectRepository(InventoryBatch)
-        private repo: Repository<InventoryBatch>,
-    ) { }
+  constructor(
+    @InjectRepository(InventoryBatch)
+    private repo: Repository<InventoryBatch>,
+  ) {}
 
-    async create(dto: CreateInventoryBatchDto) {
-        const batch = this.repo.create({
-            ...dto,
-            remaining_quantity: dto.quantity, // auto set
-        });
+  async create(dto: CreateInventoryBatchDto) {
+    const batch = this.repo.create({
+      ...dto,
+      remaining_quantity: dto.quantity, // auto set
+    });
 
-        return this.repo.save(batch);
-    }
+    return this.repo.save(batch);
+  }
 
-    findAll() {
-        return this.repo.find({
-            order: { created_at: 'DESC' },
-        });
-    }
+  findAll() {
+    return this.repo.find({
+      order: { created_at: 'DESC' },
+    });
+  }
 
-    async findOne(id: number) {
-        const batch = await this.repo.findOne({
-            where: { batch_id: id },
-        });
+  async findOne(id: number) {
+    const batch = await this.repo.findOne({
+      where: { batch_id: id },
+    });
 
-        if (!batch) throw new NotFoundException('Batch not found');
-        return batch;
-    }
+    if (!batch) throw new NotFoundException('Batch not found');
+    return batch;
+  }
 
-    async update(id: number, dto: UpdateInventoryBatchDto) {
-        const batch = await this.findOne(id);
+  async update(id: number, dto: UpdateInventoryBatchDto) {
+    const batch = await this.findOne(id);
 
-        Object.assign(batch, dto);
-        return this.repo.save(batch);
-    }
+    Object.assign(batch, dto);
+    return this.repo.save(batch);
+  }
 
-    async remove(id: number) {
-        const batch = await this.findOne(id);
-        return this.repo.remove(batch);
-    }
+  async remove(id: number) {
+    const batch = await this.findOne(id);
+    return this.repo.remove(batch);
+  }
 
-    // 🔥 dùng cho xuất kho FIFO
-    async getAvailableBatches(variantId: number) {
-        return this.repo.find({
-            where: {
-                variant_id: variantId,
-            },
-            order: {
-                created_at: 'ASC', // FIFO
-            },
-        });
-    }
+  // 🔥 dùng cho xuất kho FIFO
+  async getAvailableBatches(variantId: number) {
+    return this.repo.find({
+      where: {
+        variant_id: variantId,
+      },
+      order: {
+        created_at: 'ASC', // FIFO
+      },
+    });
+  }
 }

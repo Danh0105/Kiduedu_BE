@@ -7,19 +7,9 @@ import { InventoryTransactionService } from './inventory-transaction.service';
 import { InventoryTransactionController } from './inventory-transaction.controller';
 
 @Module({
-    imports: [
-        TypeOrmModule.forFeature([
-            InventoryTransaction,
-        ]),
-    ],
-    providers: [
-        InventoryTransactionService,
-    ],
-    controllers: [
-        InventoryTransactionController,
-    ],
-    exports: [
-        InventoryTransactionService,
-    ],
+  imports: [TypeOrmModule.forFeature([InventoryTransaction])],
+  providers: [InventoryTransactionService],
+  controllers: [InventoryTransactionController],
+  exports: [InventoryTransactionService],
 })
-export class InventoryTransactionModule { }
+export class InventoryTransactionModule {}

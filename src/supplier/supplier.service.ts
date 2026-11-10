@@ -1,114 +1,105 @@
-import {
-    Injectable,
-    NotFoundException,
-    BadRequestException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, ILike } from 'typeorm';
 import { Supplier } from './supplier.entity';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 
-
 @Injectable()
 export class SupplierService {
-    constructor(
-        @InjectRepository(Supplier)
-        private readonly supplierRepository: Repository<Supplier>,
-    ) { }
+  constructor(
+    @InjectRepository(Supplier)
+    private readonly supplierRepository: Repository<Supplier>,
+  ) {}
 
-    // ================= CREATE =================
-    async create(dto: CreateSupplierDto) {
-        // check trùng email (optional)
-        if (dto.email) {
-            const existed = await this.supplierRepository.findOne({
-                where: { email: dto.email },
-            });
+  // ================= CREATE =================
+  async create(dto: CreateSupplierDto) {
+    // check trùng email (optional)
+    if (dto.email) {
+      const existed = await this.supplierRepository.findOne({
+        where: { email: dto.email },
+      });
 
-            if (existed) {
-                throw new BadRequestException('Email already exists');
-            }
-        }
-
-        const supplier = this.supplierRepository.create(dto);
-        return this.supplierRepository.save(supplier);
+      if (existed) {
+        throw new BadRequestException('Email already exists');
+      }
     }
 
-    // ================= FIND ALL =================
-    async findAll(query?: {
-        keyword?: string;
-        page?: number;
-        limit?: number;
-    }) {
-        const page = Number(query?.page || 1);
-        const limit = Number(query?.limit || 10);
-        const skip = (page - 1) * limit;
+    const supplier = this.supplierRepository.create(dto);
+    return this.supplierRepository.save(supplier);
+  }
 
-        const where = query?.keyword
-            ? [
-                { supplierName: ILike(`%${query.keyword}%`) },
-                { phone: ILike(`%${query.keyword}%`) },
-                { email: ILike(`%${query.keyword}%`) },
-            ]
-            : {};
+  // ================= FIND ALL =================
+  async findAll(query?: { keyword?: string; page?: number; limit?: number }) {
+    const page = Number(query?.page || 1);
+    const limit = Number(query?.limit || 10);
+    const skip = (page - 1) * limit;
 
-        const [data, total] = await this.supplierRepository.findAndCount({
-            where,
-            order: { createdAt: 'DESC' },
-            skip,
-            take: limit,
-        });
+    const where = query?.keyword
+      ? [
+          { supplierName: ILike(`%${query.keyword}%`) },
+          { phone: ILike(`%${query.keyword}%`) },
+          { email: ILike(`%${query.keyword}%`) },
+        ]
+      : {};
 
-        return {
-            data,
-            total,
-            page,
-            limit,
-            totalPages: Math.ceil(total / limit),
-        };
+    const [data, total] = await this.supplierRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip,
+      take: limit,
+    });
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  // ================= FIND ONE =================
+  async findOne(id: number) {
+    const supplier = await this.supplierRepository.findOne({
+      where: { supplierId: id },
+    });
+
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
     }
 
-    // ================= FIND ONE =================
-    async findOne(id: number) {
-        const supplier = await this.supplierRepository.findOne({
-            where: { supplierId: id },
-        });
+    return supplier;
+  }
 
-        if (!supplier) {
-            throw new NotFoundException('Supplier not found');
-        }
+  // ================= UPDATE =================
+  async update(id: number, dto: UpdateSupplierDto) {
+    const supplier = await this.findOne(id);
 
-        return supplier;
+    // check email trùng
+    if (dto.email && dto.email !== supplier.email) {
+      const existed = await this.supplierRepository.findOne({
+        where: { email: dto.email },
+      });
+
+      if (existed) {
+        throw new BadRequestException('Email already exists');
+      }
     }
 
-    // ================= UPDATE =================
-    async update(id: number, dto: UpdateSupplierDto) {
-        const supplier = await this.findOne(id);
+    Object.assign(supplier, dto);
 
-        // check email trùng
-        if (dto.email && dto.email !== supplier.email) {
-            const existed = await this.supplierRepository.findOne({
-                where: { email: dto.email },
-            });
+    return this.supplierRepository.save(supplier);
+  }
 
-            if (existed) {
-                throw new BadRequestException('Email already exists');
-            }
-        }
+  // ================= DELETE =================
+  async remove(id: number) {
+    const supplier = await this.findOne(id);
 
-        Object.assign(supplier, dto);
+    await this.supplierRepository.remove(supplier);
 
-        return this.supplierRepository.save(supplier);
-    }
-
-    // ================= DELETE =================
-    async remove(id: number) {
-        const supplier = await this.findOne(id);
-
-        await this.supplierRepository.remove(supplier);
-
-        return {
-            message: 'Supplier deleted successfully',
-        };
-    }
+    return {
+      message: 'Supplier deleted successfully',
+    };
+  }
 }

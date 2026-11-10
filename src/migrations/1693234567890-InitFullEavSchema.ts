@@ -69,7 +69,7 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
     `);
 
     // ===================== SEED DỮ LIỆU (giữ nguyên của bạn) =====================
-        // users
+    // users
     await queryRunner.query(`
       INSERT INTO public.users (user_id, username, email, password_hash, full_name, role, created_at, customer_type, avatar_url, images_url, address, phone_number) VALUES
       (9,  'Nguyễn Xuân Danh', 'danh010500@gmail.com', '$2b$10$C96tVNrwpgdR0wvF71zhZOD/KO1SWZRD7BfWBDaE7VLg.GW/nlA/S', NULL, 'customer', '2025-09-18 07:20:15.494312', NULL, NULL, NULL, NULL, NULL),
@@ -111,7 +111,7 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
       VALUES (1, 1693234567890, 'InitFullEavSchema1693234567890')
       ON CONFLICT DO NOTHING;
     `);
-// products
+    // products
     await queryRunner.query(`
       INSERT INTO public.products
       (product_id, product_name, sku, long_description, short_description, status, price, stock_quantity, created_at, updated_at, category_id)
@@ -158,7 +158,6 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
       ON CONFLICT DO NOTHING;
     `);
 
-   
     // product_images
     await queryRunner.query(`
       INSERT INTO public.product_images (image_id, image_url, alt_text, is_primary, product_id) VALUES
@@ -184,7 +183,6 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
       ON CONFLICT DO NOTHING;
     `);
 
-    
     // user_profile_individual
     await queryRunner.query(`
       INSERT INTO public.user_profile_individual (user_id, full_name, date_of_birth)
@@ -192,8 +190,7 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
       ON CONFLICT DO NOTHING;
     `);
 
-
- // order_items
+    // order_items
     await queryRunner.query(`
       INSERT INTO public.order_items (order_item_id, quantity, price_per_unit, order_id, product_id) VALUES
       (9,1,108000.00,5,8),(10,1,108000.00,5,6),(11,1,108000.00,5,9),(12,1,108000.00,5,7),
@@ -227,8 +224,8 @@ export class InitFullEavSchema1693234567890 implements MigrationInterface {
     // sequences
     await queryRunner.query(`SELECT setval('public.addresses_address_id_seq', 22, true);`);
     await queryRunner.query(`SELECT setval('public.attributes_attribute_id_seq', 1, false);`);
-/*     await queryRunner.query(`SELECT setval('public.banners_banner_id_seq', 1, false);`);
- */    await queryRunner.query(`SELECT setval('public.cart_items_cart_item_id_seq', 23, true);`);
+    /*     await queryRunner.query(`SELECT setval('public.banners_banner_id_seq', 1, false);`);
+     */ await queryRunner.query(`SELECT setval('public.cart_items_cart_item_id_seq', 23, true);`);
     await queryRunner.query(`SELECT setval('public.carts_cart_id_seq', 20, true);`);
     await queryRunner.query(`SELECT setval('public.categories_category_id_seq', 7, true);`);
     await queryRunner.query(`SELECT setval('public.migrations_id_seq', 1, true);`);

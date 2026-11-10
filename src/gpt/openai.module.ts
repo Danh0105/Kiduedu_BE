@@ -6,4 +6,4 @@ import { OpenaiController } from './openai.controller';
   controllers: [OpenaiController],
   providers: [OpenaiService],
 })
-export class OpenaiModule { }
+export class OpenaiModule {}

@@ -3,10 +3,10 @@ import { TrackingService } from './tracking.service';
 
 @Controller('tracking')
 export class TrackingController {
-    constructor(private readonly trackingService: TrackingService) { }
+  constructor(private readonly trackingService: TrackingService) {}
 
-    @Get('visitors')
-    getVisitors() {
-        return this.trackingService.getVisitorsStats();
-    }
+  @Get('visitors')
+  getVisitors() {
+    return this.trackingService.getVisitorsStats();
+  }
 }

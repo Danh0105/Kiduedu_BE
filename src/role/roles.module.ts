@@ -7,12 +7,9 @@ import { Permission } from '../permission/entities/permission.entity';
 import { PermissionModule } from 'src/permission/permission.module';
 
 @Module({
-    imports: [
-        TypeOrmModule.forFeature([Role, Permission]),
-        PermissionModule
-    ],
-    providers: [RolesService],
-    exports: [RolesService, TypeOrmModule],
-    controllers: [RolesController],
+  imports: [TypeOrmModule.forFeature([Role, Permission]), PermissionModule],
+  providers: [RolesService],
+  exports: [RolesService, TypeOrmModule],
+  controllers: [RolesController],
 })
-export class RolesModule { }
+export class RolesModule {}

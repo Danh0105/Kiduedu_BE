@@ -4,7 +4,7 @@ import { Public } from 'src/auth/public.decorator';
 
 @Controller('statistics')
 export class StatisticsController {
-  constructor(private readonly statisticsService: StatisticsService) { }
+  constructor(private readonly statisticsService: StatisticsService) {}
   @Public()
   @Get('revenue-by-month')
   async revenueByMonth(@Query('year') year: number) {

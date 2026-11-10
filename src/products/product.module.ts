@@ -12,28 +12,15 @@ import { ProductService } from './product.service';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
 import { ProductVariantModule } from 'src/product-variant/product-variant.module';
 
-
 @Module({
   imports: [
     CacheModule.register(),
-    TypeOrmModule.forFeature([
-      Product,
-      Category,
-      ProductImage,
-      ProductVariant
-    ]),
+    TypeOrmModule.forFeature([Product, Category, ProductImage, ProductVariant]),
     AdminActivityModule,
-    ProductVariantModule
+    ProductVariantModule,
   ],
-  controllers: [
-    ProductController,
-  ],
-  providers: [
-    ProductService,
-    UploadService,
-  ],
-  exports: [
-    ProductService
-  ],
+  controllers: [ProductController],
+  providers: [ProductService, UploadService],
+  exports: [ProductService],
 })
-export class ProductModule { }
+export class ProductModule {}

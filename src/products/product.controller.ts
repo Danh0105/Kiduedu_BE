@@ -32,18 +32,16 @@ import { ProductService } from './product.service';
 import { GetProductsQueryDto } from './dto/get-product-query.dto';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 
-
 @Controller('products')
 export class ProductController {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
     private readonly productService: ProductService,
-
-  ) { }
+  ) {}
   @Get('home-data')
   @UseInterceptors(CacheInterceptor)
-  @CacheTTL(60)
+  @CacheTTL(60_000)
   getHome() {
     return this.productService.getHomeDataUltraFast();
   }
@@ -61,19 +59,19 @@ export class ProductController {
       },
     }),
   )
-
   async create(
     @UploadedFiles() files: Express.Multer.File[],
     @Body(new ValidationPipe({ transform: true })) body: any,
     @Req() req,
   ) {
+    files ??= [];
     /* ===============================
     1) PARSE VARIANTS
 =============================== */
     let variants = [];
     if (body.variants) {
       try {
-        variants = JSON.parse(body.variants);
+        variants = typeof body.variants === 'string' ? JSON.parse(body.variants) : body.variants;
       } catch {
         throw new BadRequestException('variants must be valid JSON');
       }
@@ -85,15 +83,13 @@ export class ProductController {
     const primaryIndex = Number(body.primaryImageIndex ?? 0);
 
     const productImages = files
-      .filter(f => f.fieldname === 'newImages')
+      .filter((f) => f.fieldname === 'newImages')
       .map((file, index) => ({
         file,
         isPrimary: index === primaryIndex,
       }));
 
-    const variantFiles = files.filter(f =>
-      f.fieldname.startsWith('variantImage_'),
-    );
+    const variantFiles = files.filter((f) => f.fieldname.startsWith('variantImage_'));
 
     /* ===============================
         3) GỌI SERVICE
@@ -106,34 +102,26 @@ export class ProductController {
       },
       productImages,
       variantFiles,
-      req
+      req,
     );
   }
-
-
 
   @Public()
   @Get()
   async findAll(@Query() query: GetProductsQueryDto) {
-    console.log(query);
-
-    const result = await this.productService.findAllPaginated(
-      query.page,
-      query.limit,
-      {
-        categoryId: query.category_id,
-        min_price: query.min,
-        max_price: query.max,
-        featured: query.featured === 1,
-        discount: query.discount === 1,
-        sort: query.sort,
-        q: query.q,
-      },
-    );
+    const result = await this.productService.findAllPaginated(query.page, query.limit, {
+      categoryId: query.category_id,
+      min_price: query.min,
+      max_price: query.max,
+      featured: query.featured === 1,
+      discount: query.discount === 1,
+      sort: query.sort,
+      q: query.q,
+    });
 
     return {
       success: true,
-      message: "Products retrieved successfully",
+      message: 'Products retrieved successfully',
       statusCode: HttpStatus.OK,
       meta: {
         total: result.total,
@@ -147,35 +135,26 @@ export class ProductController {
 
   @Get('admin')
   async findAllForAdmin(@Query() query: AdminProductQueryDto) {
-
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
 
-    const { items, total } =
-      await this.productService.findAllPaginatedForAdmin(
-        page,
-        limit,
-        {
-          categoryId: query.category_id,
-          q: query.q,
-          status: query.status,
-          minPrice: query.min_price,
-          maxPrice: query.max_price,
-          createdBy: query.created_by,
-          fromDate: query.from_date,
-          toDate: query.to_date,
-          stockStatus: query.stock === 'in_stock'
-            ? 'in'
-            : query.stock === 'out_of_stock'
-              ? 'out'
-              : undefined,
-          sort: query.sort,
-        }
-      );
+    const { items, total } = await this.productService.findAllPaginatedForAdmin(page, limit, {
+      categoryId: query.category_id,
+      q: query.q,
+      status: query.status,
+      minPrice: query.min_price,
+      maxPrice: query.max_price,
+      createdBy: query.created_by,
+      fromDate: query.from_date,
+      toDate: query.to_date,
+      stockStatus:
+        query.stock === 'in_stock' ? 'in' : query.stock === 'out_of_stock' ? 'out' : undefined,
+      sort: query.sort,
+    });
 
     return {
       success: true,
-      message: "Products retrieved successfully",
+      message: 'Products retrieved successfully',
       statusCode: HttpStatus.OK,
       meta: {
         total,
@@ -189,35 +168,30 @@ export class ProductController {
 
   @Get('admin-inventory-products')
   async findAllForAdminInventoryProduct(@Query() query: AdminProductQueryDto) {
-
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
 
-    const { items, total } =
-      await this.productService.findAllForAdminInventoryProduct(
-        page,
-        limit,
-        {
-          categoryId: query.category_id,
-          q: query.q,
-          status: query.status,
-          minPrice: query.min_price,
-          maxPrice: query.max_price,
-          createdBy: query.created_by,
-          fromDate: query.from_date,
-          toDate: query.to_date,
-          stockStatus: query.stock === 'in_stock'
-            ? 'in'
-            : query.stock === 'out_of_stock'
-              ? 'out'
-              : undefined,
-          sort: query.sort,
-        }
-      );
+    const { items, total } = await this.productService.findAllForAdminInventoryProduct(
+      page,
+      limit,
+      {
+        categoryId: query.category_id,
+        q: query.q,
+        status: query.status,
+        minPrice: query.min_price,
+        maxPrice: query.max_price,
+        createdBy: query.created_by,
+        fromDate: query.from_date,
+        toDate: query.to_date,
+        stockStatus:
+          query.stock === 'in_stock' ? 'in' : query.stock === 'out_of_stock' ? 'out' : undefined,
+        sort: query.sort,
+      },
+    );
 
     return {
       success: true,
-      message: "Products retrieved successfully",
+      message: 'Products retrieved successfully',
       statusCode: HttpStatus.OK,
       meta: {
         total,
@@ -233,19 +207,17 @@ export class ProductController {
   async findAllForAdminInventoryReceipt(
     @Query('page') page = 1,
     @Query('limit') limit = 20,
-    @Query('q') q?: string
+    @Query('q') q?: string,
   ) {
-
-    const result =
-      await this.productService.findAllForAdminInventoryReceipt(
-        Number(page),
-        Number(limit),
-        q
-      );
+    const result = await this.productService.findAllForAdminInventoryReceipt(
+      Number(page),
+      Number(limit),
+      q,
+    );
 
     return {
       success: true,
-      message: "Products retrieved successfully",
+      message: 'Products retrieved successfully',
       statusCode: HttpStatus.OK,
       meta: {
         total: result.total,
@@ -263,9 +235,9 @@ export class ProductController {
 
     return {
       success: true,
-      message: "Product retrieved successfully",
+      message: 'Product retrieved successfully',
       statusCode: HttpStatus.OK,
-      data: product
+      data: product,
     };
   }
 
@@ -292,27 +264,34 @@ export class ProductController {
         forbidUnknownValues: false,
         skipMissingProperties: true,
       }),
-    ) body: any,
+    )
+    body: any,
     @Req() req,
   ) {
     let images = [];
     let variants = [];
 
     try {
-      images = body.images ? JSON.parse(body.images as string) : [];
-      variants = body.variants ? JSON.parse(body.variants as string) : [];
+      images = body.images
+        ? typeof body.images === 'string'
+          ? JSON.parse(body.images)
+          : body.images
+        : undefined;
+      variants = body.variants
+        ? typeof body.variants === 'string'
+          ? JSON.parse(body.variants)
+          : body.variants
+        : undefined;
     } catch (e) {
-      console.log('Parse error:', e);
+      throw new BadRequestException('images and variants must be valid JSON');
     }
-
 
     return this.productService.update(id, { ...body, images, variants }, files, req);
   }
 
   @Public()
   @Delete(':id')
-  async remove(@Param('id') id: number, @Req() req, @Body('deleteBy') deleteBy: number,
-  ) {
+  async remove(@Param('id') id: number, @Req() req, @Body('deleteBy') deleteBy: number) {
     await this.productService.remove(id, req, deleteBy);
     return {
       success: true,
@@ -368,11 +347,4 @@ export class ProductController {
       data: product,
     };
   }
-  @Get('home-data')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(60)
-  async getHomeData() {
-    return this.productService.buildHomeDataUltraFast();
-  }
-
 }

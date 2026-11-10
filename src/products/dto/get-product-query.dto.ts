@@ -1,0 +1,14 @@
+import { IsString, IsInt, IsNumber, IsOptional, IsIn, Min, Max } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class GetProductsQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page: number = 1;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 20;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) category_id?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) min?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) max?: number;
+  @IsOptional() @Type(() => Number) @IsIn([0, 1]) featured?: number;
+  @IsOptional() @Type(() => Number) @IsIn([0, 1]) discount?: number;
+  @IsOptional() @IsString() sort?: string;
+  @IsOptional() @IsString() q?: string;
+}

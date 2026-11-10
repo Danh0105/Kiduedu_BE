@@ -14,22 +14,22 @@ import { InventoryModule } from 'src/inventory/inventory.module';
 import { InventoryBatchModule } from 'src/inventory-batch/inventory-batch.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([
-    Order,
-    OrderItem,
-    InventoryReceipt,
-    InventoryReceiptItem,
-    ProductVariantInventory,
-
-  ]),
+  imports: [
+    TypeOrmModule.forFeature([
+      Order,
+      OrderItem,
+      InventoryReceipt,
+      InventoryReceiptItem,
+      ProductVariantInventory,
+    ]),
     ProductModule,
     AdminActivityModule,
     InventoryModule,
-    InventoryBatchModule
+    InventoryBatchModule,
   ],
 
   controllers: [OrdersController],
   providers: [OrdersService],
   exports: [OrdersService],
 })
-export class OrdersModule { }
+export class OrdersModule {}
