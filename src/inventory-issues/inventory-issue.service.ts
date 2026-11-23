@@ -50,7 +50,14 @@ export class InventoryIssueService {
 
       await manager.save(issue);
 
+      // Gộp các dòng trùng variantId (idempotency: không làm lệch tồn kho khi FE/BE map 1-1 với items request)
+      const itemMap = new Map<number, number>();
       for (const item of dto.items) {
+        itemMap.set(item.variantId, (itemMap.get(item.variantId) ?? 0) + item.quantity);
+      }
+
+      for (const [variantId, quantity] of itemMap) {
+        const item = { variantId, quantity };
         /**
          * lock tồn kho
          */
