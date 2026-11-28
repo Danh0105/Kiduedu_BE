@@ -29,9 +29,9 @@ export class InventoryTransactionService {
     return this.transactionRepo.save(transaction);
   }
 
-  async findByVariant(variantId: number) {
+  async findByVariant(variantId: number, warehouseId?: number) {
     return this.transactionRepo.find({
-      where: { variantId },
+      where: { variantId, ...(warehouseId ? { warehouseId } : {}) },
       order: { createdAt: 'DESC' },
     });
   }

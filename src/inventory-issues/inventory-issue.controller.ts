@@ -9,6 +9,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  DefaultValuePipe,
   Res,
 } from '@nestjs/common';
 import { Response } from 'express';
@@ -28,8 +29,8 @@ export class InventoryIssueController {
   }
 
   @Get()
-  findAll() {
-    return this.service.findAll();
+  findAll(@Query('warehouseId', new DefaultValuePipe(0), ParseIntPipe) warehouseId: number) {
+    return this.service.findAll(warehouseId);
   }
 
   @Get(':id')

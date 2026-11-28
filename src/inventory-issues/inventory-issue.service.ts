@@ -1,4 +1,4 @@
-import { Injectable, ConflictException } from '@nestjs/common';
+import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
@@ -56,8 +56,11 @@ export class InventoryIssueService {
         itemMap.set(item.variantId, (itemMap.get(item.variantId) ?? 0) + item.quantity);
       }
 
-      for (const [variantId, quantity] of itemMap) {
+      for (const [variantId, quantity] of [...itemMap.entries()].sort(
+        ([left], [right]) => left - right,
+      )) {
         const item = { variantId, quantity };
+        await manager.query('SELECT pg_advisory_xact_lock($1, $2)', [dto.warehouseId, variantId]);
         /**
          * lock tồn kho
          */
@@ -135,17 +138,20 @@ export class InventoryIssueService {
     });
   }
 
-  async findAll() {
+  async findAll(warehouseId?: number) {
     return this.issueRepo.find({
+      where: warehouseId ? { warehouseId } : undefined,
       relations: { warehouse: true },
       order: { issueDate: 'DESC' },
     });
   }
 
   async findOne(id: number) {
-    return this.issueRepo.findOne({
+    const issue = await this.issueRepo.findOne({
       where: { issueId: id },
-      relations: { items: true },
+      relations: { warehouse: true, items: { variant: { product: true } } },
     });
+    if (!issue) throw new NotFoundException('Không tìm thấy phiếu xuất');
+    return issue;
   }
 }

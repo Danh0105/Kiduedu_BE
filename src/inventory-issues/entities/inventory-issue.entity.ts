@@ -4,7 +4,7 @@ import { Warehouse } from '../../warehouse/warehouse.entity';
 import { InventoryIssueItem } from './inventory-issue-item.entity';
 @Entity('inventory_issues')
 export class InventoryIssue {
-  @PrimaryGeneratedColumn({ name: 'issue_id' }) issueId: number;
+  @PrimaryGeneratedColumn({ name: 'issue_id', type: 'bigint' }) issueId: number;
   @Column({ name: 'issue_code', unique: true }) issueCode: string;
   @Column({ name: 'issue_date', type: 'timestamptz' }) issueDate: Date;
   @Column({ type: 'text', nullable: true }) note?: string;

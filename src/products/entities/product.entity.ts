@@ -21,8 +21,6 @@ export class Product {
   @Column({ type: 'varchar', length: 255, nullable: true, unique: true })
   slug: string;
 
-  @Column({ type: 'boolean', default: false })
-  featured: boolean;
   /** 🔑 Khóa chính */
   @PrimaryGeneratedColumn({ name: 'product_id' })
   productId: number;
@@ -39,7 +37,7 @@ export class Product {
   @Column({ name: 'long_description', type: 'text', nullable: true })
   longDescription?: string | null;
 
-  /** ⚙️ Trạng thái: 1=active, 0=inactive */
+  /** Flags used by the storefront: 1 = new, 2 = featured, 4 = visible. */
   @Column({ name: 'status', type: 'int', default: 1 })
   status: number;
 

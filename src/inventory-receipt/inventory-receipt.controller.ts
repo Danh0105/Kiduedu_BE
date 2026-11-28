@@ -2,6 +2,7 @@ import { Controller, Post, Body, Get, Param, Query, ParseIntPipe } from '@nestjs
 
 import { InventoryReceiptService } from './inventory-receipt.service';
 import { CreateReceiptDto } from './dto/create-receipt.dto';
+import { ReceiptQueryDto } from './dto/receipt-query.dto';
 
 @Controller('inventory-receipts')
 export class InventoryReceiptController {
@@ -12,10 +13,9 @@ export class InventoryReceiptController {
     return this.receiptService.createReceipt(dto);
   }
 
-  // ✅ GET ALL + FILTER BY warehouseId
   @Get()
-  findAll(@Query('warehouseId') warehouseId?: number) {
-    return this.receiptService.findAll({ warehouseId });
+  findAll(@Query() query: ReceiptQueryDto) {
+    return this.receiptService.findAll(query);
   }
 
   // ✅ GET ONE

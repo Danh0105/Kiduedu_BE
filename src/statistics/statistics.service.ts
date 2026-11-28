@@ -36,7 +36,8 @@ export class StatisticsService {
       `
       SELECT p.product_id, p.product_name, SUM(oi.quantity) AS total_sold
       FROM order_items oi
-      JOIN products p ON p.product_id = oi.product_id
+      JOIN product_variants pv ON pv.variant_id = oi.variant_id
+      JOIN products p ON p.product_id = pv.product_id
       GROUP BY p.product_id, p.product_name
       ORDER BY total_sold DESC
       LIMIT $1

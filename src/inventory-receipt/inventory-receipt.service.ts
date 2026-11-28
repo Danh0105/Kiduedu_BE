@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
@@ -8,6 +8,7 @@ import { ProductVariantInventory } from '../inventory/entities/product-variant-i
 import { InventoryTransactionService } from '../inventory-transactions/inventory-transaction.service';
 
 import { CreateReceiptDto } from './dto/create-receipt.dto';
+import { ReceiptQueryDto } from './dto/receipt-query.dto';
 import { InventoryDailySnapshotService } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.service';
 
 @Injectable()
@@ -44,7 +45,7 @@ export class InventoryReceiptService {
 
       let totalAmount = 0;
 
-      for (const item of dto.items) {
+      for (const item of [...dto.items].sort((left, right) => left.variantId - right.variantId)) {
         const lineTotal = item.quantity * item.unitCost;
 
         const receiptItem = manager.create(InventoryReceiptItem, {
@@ -62,11 +63,16 @@ export class InventoryReceiptService {
         /**
          * Lấy tồn kho
          */
+        await manager.query('SELECT pg_advisory_xact_lock($1, $2)', [
+          dto.warehouseId,
+          item.variantId,
+        ]);
         let inventory = await manager.findOne(ProductVariantInventory, {
           where: {
             variantId: item.variantId,
             warehouseId: dto.warehouseId,
           },
+          lock: { mode: 'pessimistic_write' },
         });
 
         let beforeStock = 0;
@@ -104,6 +110,12 @@ export class InventoryReceiptService {
           stockBefore: beforeStock,
           stockAfter: inventory.stockQuantity,
         });
+        await this.snapshotService.updateSnapshot(manager, {
+          variantId: item.variantId,
+          warehouseId: dto.warehouseId,
+          importQty: item.quantity,
+          stockBefore: beforeStock,
+        });
       }
 
       receipt.totalAmount = totalAmount;
@@ -114,21 +126,44 @@ export class InventoryReceiptService {
     });
   }
 
-  async findAll(filter?: { warehouseId?: number; page?: number; limit?: number }) {
-    const page = Number(filter?.page) || 1;
-    const limit = Number(filter?.limit) || 20;
+  async findAll(filter: ReceiptQueryDto = {}) {
+    const {
+      page = 1,
+      limit = 20,
+      warehouseId,
+      supplierId,
+      type,
+      q,
+      fromDate,
+      toDate,
+      minTotal,
+      maxTotal,
+    } = filter;
 
     const query = this.receiptRepo
       .createQueryBuilder('receipt')
       .leftJoinAndSelect('receipt.supplier', 'supplier');
 
-    if (filter?.warehouseId) {
-      query.andWhere('receipt.warehouseId = :warehouseId', {
-        warehouseId: filter.warehouseId,
+    if (warehouseId) query.andWhere('receipt.warehouseId = :warehouseId', { warehouseId });
+    if (supplierId) query.andWhere('receipt.supplierId = :supplierId', { supplierId });
+    if (type) query.andWhere('receipt.type = :type', { type });
+    if (q?.trim()) {
+      query.andWhere('(receipt.receiptCode ILIKE :q OR supplier.supplierName ILIKE :q)', {
+        q: `%${q.trim()}%`,
       });
     }
+    const receiptDay =
+      "COALESCE(receipt.receipt_date, (receipt.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)";
+    if (fromDate) query.andWhere(`${receiptDay} >= :fromDate`, { fromDate });
+    if (toDate) query.andWhere(`${receiptDay} <= :toDate`, { toDate });
+    if (minTotal !== undefined) query.andWhere('receipt.totalAmount >= :minTotal', { minTotal });
+    if (maxTotal !== undefined) query.andWhere('receipt.totalAmount <= :maxTotal', { maxTotal });
 
-    query.skip((page - 1) * limit).take(limit);
+    query
+      .orderBy('receipt.createdAt', 'DESC')
+      .addOrderBy('receipt.receiptId', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
 
     const [data, total] = await query.getManyAndCount();
 
@@ -141,9 +176,11 @@ export class InventoryReceiptService {
   }
 
   async findOne(id: number) {
-    return this.receiptRepo.findOne({
+    const receipt = await this.receiptRepo.findOne({
       where: { receiptId: id },
-      relations: { warehouse: true, items: true },
+      relations: { warehouse: true, supplier: true, items: { variant: { product: true } } },
     });
+    if (!receipt) throw new NotFoundException('Không tìm thấy phiếu kho');
+    return receipt;
   }
 }

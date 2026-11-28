@@ -12,7 +12,10 @@ export class InventoryTransactionController {
   @Get()
   findAll(@Query('variantId') variantId?: number, @Query('warehouseId') warehouseId?: number) {
     if (variantId) {
-      return this.transactionService.findByVariant(Number(variantId));
+      return this.transactionService.findByVariant(
+        Number(variantId),
+        warehouseId ? Number(warehouseId) : undefined,
+      );
     }
 
     if (warehouseId) {

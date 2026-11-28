@@ -1,12 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, DeepPartial, EntityManager, Repository } from 'typeorm';
+import { DataSource, DeepPartial, EntityManager, Raw, Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { ProductImage } from '../product-image/product-image.entity';
 import { ProductVariant } from '../product-variant/entities/product-variant.entity';
 import { ProductVariantPrice } from '../product-variant-price/entities/product-variant-price.entity';
 import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
+
+const ProductStatus = {
+  New: 1,
+  Featured: 2,
+  Visible: 4,
+};
 
 interface ProductFilters {
   categoryId?: number;
@@ -15,6 +21,7 @@ interface ProductFilters {
   minPrice?: number;
   maxPrice?: number;
   featured?: boolean;
+  newArrival?: boolean;
   discount?: boolean;
   sort?: string;
   q?: string;
@@ -47,7 +54,7 @@ export class ProductService {
       .leftJoinAndSelect('p.variants', 'variant')
       .leftJoinAndSelect('variant.prices', 'prices')
       .leftJoinAndSelect('variant.inventory', 'inventory');
-    if (publicOnly) qb.andWhere('p.status = 1');
+    if (publicOnly) qb.andWhere('(p.status & :visible) <> 0', { visible: ProductStatus.Visible });
     if (filters.status !== undefined) qb.andWhere('p.status = :status', { status: filters.status });
     if (filters.categoryId)
       qb.andWhere('p.categoryId = :categoryId', { categoryId: filters.categoryId });
@@ -61,11 +68,24 @@ export class ProductService {
       max = filters.max_price ?? filters.maxPrice;
     const activePrices =
       'prices.startAt <= CURRENT_TIMESTAMP AND (prices.endAt IS NULL OR prices.endAt > CURRENT_TIMESTAMP)';
-    if (min !== undefined || max !== undefined || filters.discount) qb.andWhere(activePrices);
-    if (min !== undefined) qb.andWhere('prices.price >= :min', { min });
-    if (max !== undefined) qb.andWhere('prices.price <= :max', { max });
-    if (filters.discount) qb.andWhere("prices.priceType = 'promo'");
-    if (filters.featured) qb.andWhere('p.featured = true');
+    if (min !== undefined || max !== undefined) {
+      qb.andWhere(activePrices);
+      if (min !== undefined) qb.andWhere('prices.price >= :min', { min });
+      if (max !== undefined) qb.andWhere('prices.price <= :max', { max });
+      if (filters.discount) qb.andWhere("prices.priceType = 'promo'");
+    } else if (filters.discount) {
+      qb.andWhere(`EXISTS (
+        SELECT 1 FROM product_variants pv
+        JOIN product_variant_prices promo ON promo.variant_id = pv.variant_id
+        WHERE pv.product_id = p.product_id AND promo.price_type = 'promo'
+          AND promo.start_at <= CURRENT_TIMESTAMP
+          AND (promo.end_at IS NULL OR promo.end_at > CURRENT_TIMESTAMP)
+      )`);
+    }
+    if (filters.featured)
+      qb.andWhere('(p.status & :featured) <> 0', { featured: ProductStatus.Featured });
+    if (filters.newArrival)
+      qb.andWhere('(p.status & :newArrival) <> 0', { newArrival: ProductStatus.New });
     if (filters.stockStatus === 'in') qb.andWhere('inventory.stockQuantity > 0');
     if (filters.stockStatus === 'out')
       qb.andWhere(
@@ -112,18 +132,27 @@ export class ProductService {
     return product;
   }
   async findBySlug(slug: string) {
-    const product = await this.repo.findOne({ where: { slug, status: 1 } });
+    const product = await this.repo.findOne({
+      where: {
+        slug,
+        status: Raw((column) => `(${column} & :visible) <> 0`, { visible: ProductStatus.Visible }),
+      },
+    });
     if (!product) throw new NotFoundException('Product not found');
     return this.findOne(product.productId);
   }
-  private productFields(body: Record<string, any>): DeepPartial<Product> {
+  private productFields(
+    body: Record<string, any>,
+    currentStatus = ProductStatus.Visible,
+  ): DeepPartial<Product> {
     const data: DeepPartial<Product> = {};
     for (const key of ['productName', 'shortDescription', 'longDescription', 'origin', 'slug'])
       if (body[key] !== undefined) data[key] = body[key];
     if (body.product_name !== undefined) data.productName = body.product_name;
     if (body.status !== undefined) {
       const status = Number(body.status);
-      if (![0, 1].includes(status)) throw new BadRequestException('Invalid product status');
+      if (!Number.isInteger(status) || status < 0 || status > 7)
+        throw new BadRequestException('Invalid product status');
       data.status = status;
     }
     if (body.categoryId !== undefined || body.category_id !== undefined)
@@ -137,12 +166,17 @@ export class ProductService {
           throw new BadRequestException(`Invalid ${key} JSON`);
         }
       }
-    if (body.featured !== undefined)
-      data.featured = body.featured === true || body.featured === 'true';
+    if (body.featured !== undefined) {
+      const status = data.status ?? currentStatus;
+      data.status =
+        body.featured === true || body.featured === 'true'
+          ? status | ProductStatus.Featured
+          : status & ~ProductStatus.Featured;
+    }
     return data;
   }
   private async fileUrl(file: Express.Multer.File) {
-    return file.filename ? `/uploads/products/${file.filename}` : this.uploads.uploadFile(file);
+    return file.filename ? `/uploads/${file.filename}` : this.uploads.uploadFile(file);
   }
   private async saveVariants(
     manager: EntityManager,
@@ -223,34 +257,97 @@ export class ProductService {
     return this.ds.transaction(async (manager) => {
       const product = await manager.findOne(Product, { where: { productId: id } });
       if (!product) throw new NotFoundException('Product not found');
-      manager.merge(Product, product, this.productFields(body));
+      manager.merge(Product, product, this.productFields(body, product.status));
       await manager.save(product);
-      if (body.images !== undefined) {
-        if (!Array.isArray(body.images)) throw new BadRequestException('images must be an array');
-        for (const input of body.images) {
-          const image = await manager.findOne(ProductImage, {
-            where: { imageId: Number(input.imageId), productId: id },
-          });
-          if (!image) throw new BadRequestException('Image does not belong to this product');
-          if (input.isPrimary !== undefined) image.isPrimary = input.isPrimary === true;
-          if (input.altText !== undefined) image.altText = String(input.altText);
-          if (input.sortOrder !== undefined) {
-            const order = Number(input.sortOrder);
-            if (!Number.isInteger(order) || order < 0)
-              throw new BadRequestException('Invalid image sort order');
-            image.sortOrder = order;
+      const newImageFiles = files.filter((file) => file.fieldname === 'newImages');
+      if (body.imageManifest !== undefined) {
+        if (!Array.isArray(body.imageManifest))
+          throw new BadRequestException('imageManifest must be an array');
+
+        const currentImages = await manager.find(ProductImage, { where: { productId: id } });
+        const currentImagesById = new Map(currentImages.map((image) => [image.imageId, image]));
+        const usedImageIds = new Set<number>();
+        const usedNewImageIndexes = new Set<number>();
+
+        const manifest = body.imageManifest.map((input: any) => {
+          if (!input || typeof input !== 'object')
+            throw new BadRequestException('Invalid image metadata');
+
+          if (input.imageId !== undefined && input.imageId !== null) {
+            const imageId = Number(input.imageId);
+            const image = currentImagesById.get(imageId);
+            if (!Number.isInteger(imageId) || !image || usedImageIds.has(imageId))
+              throw new BadRequestException('Image does not belong to this product');
+            usedImageIds.add(imageId);
+            return { input, image };
           }
+
+          const newImageIndex = input.newImageIndex;
+          if (
+            !Number.isInteger(newImageIndex) ||
+            newImageIndex < 0 ||
+            newImageIndex >= newImageFiles.length ||
+            usedNewImageIndexes.has(newImageIndex)
+          )
+            throw new BadRequestException('Invalid new image metadata');
+          usedNewImageIndexes.add(newImageIndex);
+          return { input, file: newImageFiles[newImageIndex] };
+        });
+
+        if (usedNewImageIndexes.size !== newImageFiles.length)
+          throw new BadRequestException('Each uploaded image needs a manifest entry');
+
+        const removedImages = currentImages.filter((image) => !usedImageIds.has(image.imageId));
+        if (removedImages.length > 0) await manager.remove(removedImages);
+
+        const requestedPrimaryIndex = manifest.findIndex(({ input }) => input.isPrimary === true);
+        const primaryIndex =
+          requestedPrimaryIndex >= 0 ? requestedPrimaryIndex : manifest.length ? 0 : -1;
+
+        for (const [sortOrder, item] of manifest.entries()) {
+          const image = item.image
+            ? item.image
+            : manager.create(ProductImage, {
+                productId: id,
+                imageUrl: await this.fileUrl(item.file!),
+              });
+          image.altText = item.input.altText == null ? image.altText : String(item.input.altText);
+          image.isPrimary = sortOrder === primaryIndex;
+          image.sortOrder = sortOrder;
           await manager.save(image);
         }
+      } else {
+        if (body.images !== undefined) {
+          if (!Array.isArray(body.images)) throw new BadRequestException('images must be an array');
+          for (const input of body.images) {
+            const image = await manager.findOne(ProductImage, {
+              where: { imageId: Number(input?.imageId), productId: id },
+            });
+            if (!image) throw new BadRequestException('Image does not belong to this product');
+            if (input.isPrimary !== undefined) image.isPrimary = input.isPrimary === true;
+            if (input.altText !== undefined) image.altText = String(input.altText);
+            if (input.sortOrder !== undefined) {
+              const order = Number(input.sortOrder);
+              if (!Number.isInteger(order) || order < 0)
+                throw new BadRequestException('Invalid image sort order');
+              image.sortOrder = order;
+            }
+            await manager.save(image);
+          }
+        }
+        const currentImageCount = newImageFiles.length
+          ? await manager.count(ProductImage, { where: { productId: id } })
+          : 0;
+        for (const [index, file] of newImageFiles.entries())
+          await manager.save(
+            manager.create(ProductImage, {
+              productId: id,
+              imageUrl: await this.fileUrl(file),
+              isPrimary: currentImageCount === 0 && index === 0,
+              sortOrder: currentImageCount + index,
+            }),
+          );
       }
-      for (const file of files.filter((f) => f.fieldname === 'newImages'))
-        await manager.save(
-          manager.create(ProductImage, {
-            productId: id,
-            imageUrl: await this.fileUrl(file),
-            isPrimary: false,
-          }),
-        );
       if (body.variants) await this.saveVariants(manager, id, body.variants, files);
       return manager.findOne(Product, {
         where: { productId: id },
@@ -263,7 +360,44 @@ export class ProductService {
     await this.repo.remove(product);
   }
   async buildHomeDataUltraFast() {
-    return this.list(1, 20, {}, true);
+    const [newProducts, featuredProducts, promotionProducts] = await Promise.all([
+      this.list(1, 20, { newArrival: true }, true),
+      this.list(1, 20, { featured: true }, true),
+      this.list(1, 20, { discount: true }, true),
+    ]);
+    const now = new Date();
+    const toCard = (product: Product) => {
+      const images = [...product.images].sort(
+        (a, b) =>
+          Number(b.isPrimary) - Number(a.isPrimary) ||
+          a.sortOrder - b.sortOrder ||
+          a.imageId - b.imageId,
+      );
+      const prices = (product.variants ?? [])
+        .flatMap((variant) => variant.prices ?? [])
+        .filter((price) => price.startAt <= now && (!price.endAt || price.endAt > now));
+      const minimum = (type: string) =>
+        Math.min(
+          Infinity,
+          ...prices.filter((price) => price.priceType === type).map((price) => Number(price.price)),
+        );
+      const base = minimum('base');
+      const final = Math.min(base, minimum('promo'));
+      return {
+        productId: product.productId,
+        productName: product.productName,
+        slug: product.slug,
+        status: product.status,
+        imageUrl: images[0]?.imageUrl ?? null,
+        basePrice: Number.isFinite(base) ? base : null,
+        finalPrice: Number.isFinite(final) ? final : null,
+      };
+    };
+    return {
+      newProducts: newProducts.items.map(toCard),
+      featuredProducts: featuredProducts.items.map(toCard),
+      promotionProducts: promotionProducts.items.map(toCard),
+    };
   }
   getHomeDataUltraFast() {
     return this.buildHomeDataUltraFast();

@@ -468,7 +468,7 @@ export class OrdersService {
 
       .where('o.status = :status', { status: 'Completed' })
 
-      .andWhere('o.orderDate BETWEEN :from AND :to', { from, to })
+      .andWhere("o.orderDate >= :from AND o.orderDate < :to::date + INTERVAL '1 day'", { from, to })
 
       .groupBy('DATE(o.orderDate)')
 
@@ -523,10 +523,14 @@ export class OrdersService {
       .getRawMany();
   }
   async confirmOrder(orderId: number, items: any[]) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException('Chọn lô cho các sản phẩm trong đơn hàng.');
+    }
     return this.dataSource.transaction(async (manager) => {
       const order = await manager.findOne(Order, {
         where: { orderId },
-        relations: { items: { variant: true } },
+        loadEagerRelations: false,
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!order) {
@@ -537,28 +541,104 @@ export class OrdersService {
         throw new BadRequestException('Đơn đã xử lý');
       }
 
-      /* ===============================
-         1. Tạo phiếu xuất kho
-      =============================== */
-      let warehouseId: number | null = null;
-
+      const required = new Map<number, number>();
+      for (const line of await manager.findBy(OrderItem, { orderId })) {
+        if (!line.variantId)
+          throw new BadRequestException('Đơn hàng có sản phẩm chưa chọn biến thể.');
+        required.set(line.variantId, (required.get(line.variantId) ?? 0) + line.quantity);
+      }
+      const requested = new Map<number, number>();
       for (const item of items) {
+        if (
+          !item ||
+          !Number.isInteger(item.variantId) ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity < 1
+        ) {
+          throw new BadRequestException('Biến thể hoặc số lượng xác nhận không hợp lệ.');
+        }
+        requested.set(item.variantId, (requested.get(item.variantId) ?? 0) + item.quantity);
+      }
+      if (
+        required.size !== requested.size ||
+        [...required].some(([id, qty]) => requested.get(id) !== qty)
+      ) {
+        throw new BadRequestException('Sản phẩm và số lượng phải khớp với đơn hàng.');
+      }
+
+      let warehouseId: number | null = null;
+      const allocated: {
+        variantId: number;
+        quantity: number;
+        batchId: number;
+        unitCost: number;
+      }[] = [];
+
+      for (const { variantId, quantity, batchId, unitCost } of [...items].sort(
+        (left, right) =>
+          left.variantId - right.variantId ||
+          Number(left.batchId ?? 0) - Number(right.batchId ?? 0),
+      )) {
+        const useBatchId = batchId != null;
+        const lookup = useBatchId ? Number(batchId) : Number(unitCost);
+        if (!Number.isFinite(lookup) || (useBatchId && (!Number.isInteger(lookup) || lookup < 1))) {
+          throw new BadRequestException('Lô hàng đã chọn không hợp lệ.');
+        }
+        const [batch] = await manager.query(
+          `SELECT b.batch_id, b.unit_cost, b.remaining_quantity, receipt.warehouse_id
+           FROM inventory_batches b
+           LEFT JOIN inventory_receipt_items item ON item.item_id = b.receipt_item_id
+           LEFT JOIN inventory_receipts receipt ON receipt.receipt_id = item.receipt_id
+           WHERE b.variant_id = $1 AND ${useBatchId ? 'b.batch_id' : 'b.unit_cost'} = $2
+           AND b.remaining_quantity > 0
+           ORDER BY b.created_at ASC, b.batch_id ASC LIMIT 1 FOR UPDATE OF b`,
+          [variantId, lookup],
+        );
+        if (!batch || Number(batch.remaining_quantity) < quantity) {
+          throw new BadRequestException(`Lô đã chọn không đủ tồn cho biến thể ${variantId}.`);
+        }
+        const matchingLine = allocated.find((line) => line.variantId === variantId);
+        if (matchingLine && matchingLine.batchId !== batch.batch_id) {
+          throw new BadRequestException('Các dòng của cùng biến thể phải dùng cùng một lô.');
+        }
+        let batchWarehouseId = Number(batch.warehouse_id) || null;
+        if (!batchWarehouseId) {
+          const stocks = await manager.findBy(ProductVariantInventory, { variantId });
+          if (stocks.length !== 1) {
+            throw new BadRequestException(
+              'Lô cũ thiếu thông tin kho. Hãy chọn lô xác định được kho.',
+            );
+          }
+          batchWarehouseId = stocks[0].warehouseId;
+        }
+        warehouseId ??= batchWarehouseId;
+        if (warehouseId !== batchWarehouseId) {
+          throw new BadRequestException('Hãy chọn các lô thuộc cùng một kho.');
+        }
+
+        await manager.query('SELECT pg_advisory_xact_lock($1, $2)', [warehouseId, variantId]);
         const stock = await manager.findOne(ProductVariantInventory, {
-          where: { variantId: item.variantId },
+          where: { warehouseId, variantId },
+          lock: { mode: 'pessimistic_write' },
         });
-
-        if (!stock) {
-          throw new BadRequestException(`Không tìm thấy tồn kho cho variant ${item.variantId}`);
+        if (!stock || stock.stockQuantity < quantity) {
+          throw new BadRequestException(
+            `Kho của lô đã chọn không đủ tồn cho biến thể ${variantId}.`,
+          );
         }
+        stock.stockQuantity -= quantity;
+        await manager.save(stock);
 
-        if (!warehouseId) {
-          warehouseId = stock.warehouseId; // lấy từ item đầu tiên
-        }
-
-        // optional: check cùng warehouse
-        if (warehouseId !== stock.warehouseId) {
-          throw new BadRequestException('Các sản phẩm không cùng warehouse');
-        }
+        await manager.query(
+          'UPDATE inventory_batches SET remaining_quantity = remaining_quantity - $1 WHERE batch_id = $2',
+          [quantity, batch.batch_id],
+        );
+        allocated.push({
+          variantId,
+          quantity,
+          batchId: batch.batch_id,
+          unitCost: Number(batch.unit_cost),
+        });
       }
       if (!warehouseId) {
         throw new BadRequestException('Không xác định được warehouse');
@@ -582,57 +662,7 @@ export class OrdersService {
          2. Xử lý từng sản phẩm
       =============================== */
 
-      for (const item of items) {
-        const { variantId, unitCost, quantity } = item;
-
-        /* ---------- tìm batch ---------- */
-
-        const batch = await manager.query(
-          `
-        SELECT *
-        FROM inventory_batches
-        WHERE variant_id = $1
-        AND unit_cost = $2
-        AND remaining_quantity > 0
-        ORDER BY created_at ASC
-        LIMIT 1
-      `,
-          [variantId, unitCost],
-        );
-
-        if (!batch.length) {
-          throw new BadRequestException(`Không còn tồn kho với giá ${unitCost}`);
-        }
-
-        const remain = Number(batch[0].remaining_quantity);
-
-        if (remain < quantity) {
-          throw new BadRequestException(`Không đủ tồn kho cho biến thể ${variantId}`);
-        }
-
-        /* ---------- trừ batch ---------- */
-
-        await manager.query(
-          `
-        UPDATE inventory_batches
-        SET remaining_quantity = remaining_quantity - $1
-        WHERE batch_id = $2
-      `,
-          [quantity, batch[0].batch_id],
-        );
-
-        /* ---------- trừ tồn tổng ---------- */
-
-        await manager.query(
-          `
-        UPDATE product_variant_inventory
-        SET stock_quantity = stock_quantity - $1,
-            safety_stock = safety_stock - $1
-        WHERE variant_id = $2
-      `,
-          [quantity, variantId],
-        );
-
+      for (const { variantId, unitCost, quantity, batchId } of allocated) {
         /* ---------- lưu cost_price ---------- */
 
         await manager.query(
@@ -643,7 +673,7 @@ export class OrdersService {
         WHERE order_id = $3
         AND variant_id = $4
       `,
-          [unitCost, batch[0].batch_id, orderId, variantId],
+          [unitCost, batchId, orderId, variantId],
         );
 
         /* ---------- tạo receipt item ---------- */
@@ -686,14 +716,13 @@ export class OrdersService {
   async getAvailableBatches(variantId: number) {
     return this.dataSource.query(
       `
-      SELECT 
-        batch_id,
-        unit_cost,
-        remaining_quantity
-      FROM inventory_batches
-      WHERE variant_id = $1
-      AND remaining_quantity > 0
-      ORDER BY created_at ASC
+      SELECT b.batch_id, b.unit_cost, b.remaining_quantity, receipt.warehouse_id, warehouse.warehouse_name
+      FROM inventory_batches b
+      LEFT JOIN inventory_receipt_items item ON item.item_id = b.receipt_item_id
+      LEFT JOIN inventory_receipts receipt ON receipt.receipt_id = item.receipt_id
+      LEFT JOIN warehouses warehouse ON warehouse.warehouse_id = receipt.warehouse_id
+      WHERE b.variant_id = $1 AND b.remaining_quantity > 0
+      ORDER BY b.created_at ASC, b.batch_id ASC
   `,
       [variantId],
     );

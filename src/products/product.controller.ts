@@ -8,6 +8,7 @@ import {
   Delete,
   HttpStatus,
   Query,
+  UseGuards,
   UseInterceptors,
   UploadedFiles,
   UploadedFile,
@@ -19,6 +20,9 @@ import {
 } from '@nestjs/common';
 
 import { Public } from 'src/auth/public.decorator';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { PermissionGuard } from 'src/auth/permission.guard';
+import { Permissions } from 'src/auth/permissions.decorator';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
@@ -241,8 +245,9 @@ export class ProductController {
     };
   }
 
-  @Public()
   @Put(':id')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.update')
   @UseInterceptors(
     AnyFilesInterceptor({
       limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
@@ -255,7 +260,7 @@ export class ProductController {
   )
   async update(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: Express.Multer.File[], // ← Nhận mảng tất cả file
+    @UploadedFiles() files: Express.Multer.File[] = [], // ← Nhận mảng tất cả file
     @Body(
       new ValidationPipe({
         transform: true,
@@ -268,25 +273,17 @@ export class ProductController {
     body: any,
     @Req() req,
   ) {
-    let images = [];
-    let variants = [];
+    const update = { ...body };
 
     try {
-      images = body.images
-        ? typeof body.images === 'string'
-          ? JSON.parse(body.images)
-          : body.images
-        : undefined;
-      variants = body.variants
-        ? typeof body.variants === 'string'
-          ? JSON.parse(body.variants)
-          : body.variants
-        : undefined;
-    } catch (e) {
-      throw new BadRequestException('images and variants must be valid JSON');
+      for (const field of ['images', 'imageManifest', 'variants']) {
+        if (typeof body[field] === 'string') update[field] = JSON.parse(body[field]);
+      }
+    } catch {
+      throw new BadRequestException('Image metadata and variants must be valid JSON');
     }
 
-    return this.productService.update(id, { ...body, images, variants }, files, req);
+    return this.productService.update(id, update, files, req);
   }
 
   @Public()

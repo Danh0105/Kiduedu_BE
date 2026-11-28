@@ -1,5 +1,6 @@
 import {
   IsNumber,
+  IsInt,
   IsOptional,
   IsString,
   Min,
@@ -10,16 +11,18 @@ import {
 import { Type } from 'class-transformer';
 
 export class IssueItemDto {
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   variantId: number;
 
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 }
 
 export class CreateIssueDto {
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   warehouseId: number;
 
   @IsArray()

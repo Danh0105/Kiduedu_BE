@@ -11,7 +11,7 @@ export class Banner {
   @Column({ type: 'text', nullable: true })
   content: string;
 
-  @Column({ name: 'link_url', type: 'text', nullable: true })
+  @Column({ name: 'link', type: 'varchar', nullable: true })
   linkUrl: string;
   @PrimaryGeneratedColumn()
   id: number;

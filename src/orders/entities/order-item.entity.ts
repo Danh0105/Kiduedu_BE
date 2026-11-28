@@ -44,6 +44,18 @@ export class OrderItem {
   pricePerUnit: number;
 
   @Column({
+    name: 'cost_price',
+    type: 'numeric',
+    nullable: true,
+    default: 0,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | null) => (value === null ? null : Number(value)),
+    },
+  })
+  costPrice: number | null;
+
+  @Column({
     name: 'attributes',
     type: 'jsonb',
     nullable: false,
