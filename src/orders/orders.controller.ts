@@ -12,7 +12,11 @@ import {
   ParseIntPipe,
   Query,
   Req,
+  UseGuards,
 } from '@nestjs/common';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { PermissionGuard } from 'src/auth/permission.guard';
+import { Permissions } from 'src/auth/permissions.decorator';
 import { OrdersService } from './orders.service';
 import { Order } from './entities/order.entity';
 import { Public } from '../auth/public.decorator';
@@ -106,6 +110,8 @@ export class OrdersController {
     return order;
   }
 
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.update')
   @Patch(':id/status')
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
@@ -135,10 +141,14 @@ export class OrdersController {
       paymentStatus: order.paymentStatus,
     };
   }
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.update')
   @Post('confirm/:id')
   async confirmOrder(@Param('id') id: number, @Body('items') items: any[]) {
     return this.ordersService.confirmOrder(Number(id), items);
   }
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.update')
   @Get('batches/:variantId')
   getBatches(@Param('variantId') variantId: number) {
     return this.ordersService.getAvailableBatches(Number(variantId));

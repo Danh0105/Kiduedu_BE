@@ -45,6 +45,9 @@ import { User } from '../users/entities/user.entity';
 import { UserProfileBusiness } from '../users/entities/user_profile_business.entity';
 import { UserProfileIndividual } from '../users/entities/user_profile_individual.entity';
 import { Warehouse } from '../warehouse/warehouse.entity';
+import { InventoryPlatformLink } from '../inventory-platform/entities/inventory-platform-link.entity';
+import { InventoryPlatformOp } from '../inventory-platform/entities/inventory-platform-op.entity';
+import { InventoryPlatformOrderAllocation } from '../inventory-platform/entities/inventory-platform-order-allocation.entity';
 
 export const DATABASE_ENTITIES = [
   AdminActivityLog,
@@ -94,4 +97,7 @@ export const DATABASE_ENTITIES = [
   UserProfileBusiness,
   UserProfileIndividual,
   Warehouse,
+  InventoryPlatformLink,
+  InventoryPlatformOp,
+  InventoryPlatformOrderAllocation,
 ];

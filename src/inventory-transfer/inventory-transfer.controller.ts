@@ -1,35 +1,41 @@
-import { Controller, Post, Body, Get, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Get, Param, Req, UseGuards, Headers } from '@nestjs/common';
 
 import { InventoryTransferService } from './inventory-transfer.service';
 import { CreateTransferDto } from './dto/create-transfer.dto';
-import { RolesGuard } from 'src/auth/roles.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
-import { log } from 'console';
+import { PermissionGuard } from 'src/auth/permission.guard';
+import { Permissions } from 'src/auth/permissions.decorator';
 
+@UseGuards(JwtAuthGuard, PermissionGuard)
 @Controller('inventory-transfers')
 export class InventoryTransferController {
   constructor(private readonly transferService: InventoryTransferService) {}
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Post()
-  createTransfer(@Body() dto: CreateTransferDto, @Req() req) {
-    return this.transferService.createTransfer(dto, req.user.user_id);
+  @Permissions('inventory.create')
+  createTransfer(
+    @Body() dto: CreateTransferDto,
+    @Req() req,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.transferService.createTransfer(dto, req.user.user_id, idempotencyKey);
   }
 
   @Get()
+  @Permissions('inventory.read')
   findAll() {
     return this.transferService.findAll();
   }
 
   @Get(':id')
+  @Permissions('inventory.read')
   findOne(@Param('id') id: number) {
     return this.transferService.findOne(id);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('receive')
+  @Permissions('inventory.create')
   receiveTransfer(@Body() dto: { transferCode: string }, @Req() req) {
-    console.log('Receiving transfer with data:', dto, 'by user:', req.user);
     return this.transferService.receiveTransfer(dto.transferCode, req.user);
   }
 }

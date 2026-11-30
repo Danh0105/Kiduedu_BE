@@ -1,7 +1,12 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 
 import { InventoryDailySnapshotService } from './inventory-daily-snapshot.service';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { PermissionGuard } from 'src/auth/permission.guard';
+import { Permissions } from 'src/auth/permissions.decorator';
 
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Permissions('inventory.read')
 @Controller('inventory-daily-snapshots')
 export class InventoryDailySnapshotController {
   constructor(private readonly snapshotService: InventoryDailySnapshotService) {}

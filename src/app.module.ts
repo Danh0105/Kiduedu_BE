@@ -41,6 +41,7 @@ import { InventoryReceiptModule } from './inventory-receipt/inventory-receipt.mo
 import { InventoryModule } from './inventory/inventory.module';
 import { SupplierModule } from './supplier/supplier.module';
 import { ProductVariantModule } from './product-variant/product-variant.module';
+import { InventoryPlatformModule } from './inventory-platform/inventory-platform.module';
 @Module({
   imports: [
     CacheModule.registerAsync({
@@ -70,6 +71,26 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
         REDIS_PORT: Joi.number().default(6379),
 
         NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
+
+        INVENTORY_PROVIDER: Joi.string().valid('legacy', 'platform').default('legacy'),
+        INVENTORY_PLATFORM_URL: Joi.when('INVENTORY_PROVIDER', {
+          is: 'platform',
+          then: Joi.string().uri().required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        INVENTORY_TENANT_ID: Joi.when('INVENTORY_PROVIDER', {
+          is: 'platform',
+          then: Joi.string().required(),
+        }),
+        INVENTORY_CLIENT_ID: Joi.when('INVENTORY_PROVIDER', {
+          is: 'platform',
+          then: Joi.string().required(),
+        }),
+        INVENTORY_CLIENT_SECRET: Joi.when('INVENTORY_PROVIDER', {
+          is: 'platform',
+          then: Joi.string().required(),
+        }),
+        INVENTORY_DEFAULT_WAREHOUSE_ID: Joi.number().integer().min(1).optional(),
       }).prefs({ allowUnknown: true, abortEarly: false }),
     }),
 
@@ -142,6 +163,7 @@ import { ProductVariantModule } from './product-variant/product-variant.module';
     InventoryDailySnapshotModule,
     SupplierModule,
     ProductVariantModule,
+    InventoryPlatformModule,
   ],
   controllers: [AppController],
   providers: [AppService],

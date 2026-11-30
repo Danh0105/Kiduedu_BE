@@ -15,6 +15,7 @@ import { InventoryService } from 'src/inventory/inventory.service';
 import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-receipt.entity';
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 import { ProductVariantInventory } from 'src/inventory/entities/product-variant-inventory.entity';
+import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -29,6 +30,8 @@ export class OrdersService {
     private readonly dataSource: DataSource,
 
     private readonly adminActivityService: AdminActivityService,
+
+    private readonly platform: InventoryPlatformService,
   ) {}
 
   // ===============================
@@ -80,6 +83,7 @@ export class OrdersService {
     adminId: number,
     req: Request,
   ): Promise<Order> {
+    if (this.platform.enabled) return this.updateStatusPlatform(id, nextStatus, adminId, req);
     let prevStatus: OrderStatus;
 
     const updatedOrder = await this.dataSource.transaction(async (manager) => {
@@ -134,6 +138,55 @@ export class OrdersService {
       return manager.getRepository(Order).save(order);
     });
     return updatedOrder;
+  }
+
+  /**
+   * INVENTORY_PROVIDER=platform: stock is deducted when the order moves Confirmed -> Shipping (export on the
+   * Inventory Platform); Pending/Confirmed -> Cancelled touches no stock (except orders confirmed before cutover).
+   */
+  private async updateStatusPlatform(
+    id: number,
+    nextStatus: OrderStatus,
+    adminId: number,
+    req: Request,
+  ): Promise<Order> {
+    const current = await this.ordersRepo.findOne({ where: { orderId: id } });
+    if (!current) throw new NotFoundException('Order not found');
+    const prevStatus = current.status as OrderStatus;
+    if (!canTransition(prevStatus, nextStatus)) {
+      throw new BadRequestException(`Không thể chuyển đơn từ ${prevStatus} sang ${nextStatus}`);
+    }
+    const mode = await this.platform.changeOrderStatus(id, prevStatus, nextStatus, adminId ?? null);
+    if (mode === 'plain') {
+      await this.dataSource.transaction(async (manager) => {
+        const order = await manager.getRepository(Order).findOne({
+          where: { orderId: id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order) throw new NotFoundException('Order not found');
+        if (order.status !== prevStatus) {
+          throw new BadRequestException(
+            `Không thể chuyển đơn từ ${order.status} sang ${nextStatus}`,
+          );
+        }
+        await this.platform.assertNoPendingOrderOp(manager, id);
+        if (nextStatus === OrderStatus.Cancelled) await this.platform.clearAllocations(manager, id);
+        order.status = nextStatus;
+        await manager.getRepository(Order).save(order);
+      });
+    }
+    await this.adminActivityService.log({
+      adminId: adminId,
+      action: AdminAction.CHANGE_STATUS,
+      module: AdminModule.ORDER,
+      targetId: id,
+      description: `Đổi trạng thái đơn #${id}: ${prevStatus} → ${nextStatus}`,
+      req,
+    });
+    return this.ordersRepo.findOneOrFail({
+      where: { orderId: id },
+      relations: { items: { variant: true } },
+    });
   }
 
   // ===============================
@@ -523,6 +576,7 @@ export class OrdersService {
       .getRawMany();
   }
   async confirmOrder(orderId: number, items: any[]) {
+    if (this.platform.enabled) return this.platform.confirmOrder(orderId, items);
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestException('Chọn lô cho các sản phẩm trong đơn hàng.');
     }
@@ -714,6 +768,7 @@ export class OrdersService {
     });
   }
   async getAvailableBatches(variantId: number) {
+    if (this.platform.enabled) return this.platform.availableBatches(variantId);
     return this.dataSource.query(
       `
       SELECT b.batch_id, b.unit_cost, b.remaining_quantity, receipt.warehouse_id, warehouse.warehouse_name

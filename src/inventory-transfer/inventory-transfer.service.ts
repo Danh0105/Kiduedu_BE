@@ -10,6 +10,7 @@ import { ProductVariantInventory } from '../inventory/entities/product-variant-i
 
 import { CreateTransferDto } from './dto/create-transfer.dto';
 import { InventoryTransactionService } from 'src/inventory-transactions/inventory-transaction.service';
+import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
 
 @Injectable()
 export class InventoryTransferService {
@@ -25,9 +26,14 @@ export class InventoryTransferService {
 
     private transactionService: InventoryTransactionService,
     private dataSource: DataSource,
+    private readonly platform: InventoryPlatformService,
   ) {}
 
-  async createTransfer(dto: CreateTransferDto, userId: number) {
+  async createTransfer(dto: CreateTransferDto, userId: number, idempotencyKey?: string) {
+    if (this.platform.enabled) {
+      // Platform: one TRANSFER document (A out, B in); ledger shows TRANSFER_OUT / TRANSFER_IN.
+      return this.platform.createTransfer(dto, idempotencyKey, { id: userId });
+    }
     if (dto.fromWarehouse === dto.toWarehouse) {
       throw new BadRequestException('Kho chuyển và kho nhận không được giống nhau');
     }
@@ -86,6 +92,7 @@ export class InventoryTransferService {
     });
   }
   async receiveTransfer(transferCode: string, user) {
+    if (this.platform.enabled) return this.platform.receiveTransfer(transferCode);
     return this.dataSource.transaction(async (manager) => {
       const transfer = await manager.findOne(InventoryTransfer, {
         where: { transferCode },

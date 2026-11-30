@@ -9,6 +9,7 @@ import { ProductVariantInventory } from '../inventory/entities/product-variant-i
 import { CreateIssueDto } from './dto/create-issue.dto';
 import { InventoryTransactionService } from 'src/inventory-transactions/inventory-transaction.service';
 import { InventoryDailySnapshotService } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.service';
+import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
 
 @Injectable()
 export class InventoryIssueService {
@@ -26,6 +27,7 @@ export class InventoryIssueService {
     private snapshotService: InventoryDailySnapshotService,
 
     private dataSource: DataSource,
+    private readonly platform: InventoryPlatformService,
   ) {}
   generateIssueCode() {
     const now = new Date();
@@ -37,8 +39,15 @@ export class InventoryIssueService {
 
     return `XK${y}${m}${d}-${random}`;
   }
-  async create(dto: CreateIssueDto, user?: unknown) {
-    void user;
+  async create(dto: CreateIssueDto, idempotencyKey?: string, actorId?: number | null) {
+    if (this.platform.enabled) {
+      return this.platform.createIssue(
+        dto,
+        idempotencyKey ?? dto.idempotencyKey,
+        { id: actorId },
+        () => this.generateIssueCode(),
+      );
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const issue = manager.create(InventoryIssue, {
