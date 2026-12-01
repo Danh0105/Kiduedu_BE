@@ -10,14 +10,14 @@ import { ProductImage } from 'src/product-image/product-image.entity';
 import { ProductController } from './product.controller';
 import { ProductService } from './product.service';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
-import { ProductVariantModule } from 'src/product-variant/product-variant.module';
+import { ProductDetailsModule } from 'src/product-details/product-details.module';
 
 @Module({
   imports: [
     CacheModule.register(),
     TypeOrmModule.forFeature([Product, Category, ProductImage, ProductVariant]),
     AdminActivityModule,
-    ProductVariantModule,
+    ProductDetailsModule,
   ],
   controllers: [ProductController],
   providers: [ProductService, UploadService],

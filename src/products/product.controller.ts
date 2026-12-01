@@ -49,9 +49,9 @@ export class ProductController {
   getHome() {
     return this.productService.getHomeDataUltraFast();
   }
-  // product.controller.ts
-  @Public()
   @Post()
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.create')
   @UseInterceptors(
     AnyFilesInterceptor({
       storage: productImageStorage, // ✅ QUAN TRỌNG NHẤT
@@ -102,7 +102,6 @@ export class ProductController {
       {
         ...body,
         variants,
-        createdBy: Number(body.createdBy),
       },
       productImages,
       variantFiles,
@@ -121,6 +120,7 @@ export class ProductController {
       discount: query.discount === 1,
       sort: query.sort,
       q: query.q,
+      attr: query.attr,
     });
 
     return {
@@ -138,6 +138,8 @@ export class ProductController {
   }
 
   @Get('admin')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.read')
   async findAllForAdmin(@Query() query: AdminProductQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
@@ -171,6 +173,8 @@ export class ProductController {
   }
 
   @Get('admin-inventory-products')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.read')
   async findAllForAdminInventoryProduct(@Query() query: AdminProductQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
@@ -208,6 +212,8 @@ export class ProductController {
   }
 
   @Get('admin-inventory-receipt')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.read')
   async findAllForAdminInventoryReceipt(
     @Query('page') page = 1,
     @Query('limit') limit = 20,
@@ -286,18 +292,24 @@ export class ProductController {
     return this.productService.update(id, update, files, req);
   }
 
-  @Public()
   @Delete(':id')
-  async remove(@Param('id') id: number, @Req() req, @Body('deleteBy') deleteBy: number) {
-    await this.productService.remove(id, req, deleteBy);
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.delete')
+  async remove(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    const result = await this.productService.remove(id, req);
     return {
       success: true,
-      message: 'Product deleted successfully',
+      message:
+        result.mode === 'hard'
+          ? 'Product deleted successfully'
+          : 'Sản phẩm đã phát sinh đơn/kho nên được ẩn thay vì xoá',
       statusCode: HttpStatus.OK,
-      data: null,
+      data: result,
     };
   }
   @Post('upload-image')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.update')
   @UseInterceptors(
     AnyFilesInterceptor({
       storage: diskStorage({

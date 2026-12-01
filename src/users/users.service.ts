@@ -378,11 +378,11 @@ export class UsersService {
     const variantIds = itemsDto.map((i) => i.variantId);
 
     const variants = await mgr.getRepository(ProductVariant).find({
-      where: { variantId: In(variantIds) },
+      where: { productDetailId: In(variantIds) },
       relations: { product: true, prices: true },
     });
 
-    const foundVariantIds = new Set(variants.map((v) => v.variantId));
+    const foundVariantIds = new Set(variants.map((v) => v.productDetailId));
     const missing = variantIds.filter((id) => !foundVariantIds.has(id));
 
     if (missing.length > 0) {
@@ -396,9 +396,9 @@ export class UsersService {
     const costs = await mgr
       .getRepository(InventoryReceiptItem)
       .createQueryBuilder('iri')
-      .select('iri.variant_id', 'variantId')
+      .select('iri.product_detail_id', 'variantId')
       .addSelect('iri.unit_cost', 'cost')
-      .where('iri.variant_id IN (:...variantIds)', { variantIds })
+      .where('iri.product_detail_id IN (:...variantIds)', { variantIds })
       .orderBy('iri.created_at', 'DESC')
       .getRawMany();
 
@@ -415,7 +415,7 @@ export class UsersService {
 ================================ */
 
     const itemsEntities = itemsDto.map((i) => {
-      const variant = variants.find((v) => v.variantId === i.variantId)!;
+      const variant = variants.find((v) => v.productDetailId === i.variantId)!;
 
       const dbPrice = pickActivePrice((variant as any).prices);
 

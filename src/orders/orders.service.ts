@@ -114,7 +114,7 @@ export class OrdersService {
             referenceNo: `ORDER-${order.orderId}`,
             note: 'Hoàn tồn do huỷ đơn hàng',
             items: order.items.map((i) => ({
-              variantId: i.variant!.variantId,
+              variantId: i.variant!.productDetailId,
               quantity: i.quantity,
               unitCost: i.pricePerUnit,
             })),
@@ -215,7 +215,7 @@ export class OrdersService {
 
       return manager.getRepository(InventoryReceiptItem).create({
         receiptId: saved.receiptId,
-        variantId: item.variant.variantId,
+        variantId: item.variant.productDetailId,
         quantity: item.quantity,
         unitCost: item.pricePerUnit,
         lineTotal,
@@ -254,7 +254,7 @@ export class OrdersService {
 
       return manager.getRepository(InventoryReceiptItem).create({
         receiptId: saved.receiptId,
-        variantId: item.variant.variantId,
+        variantId: item.variant.productDetailId,
         quantity: item.quantity,
         unitCost: item.pricePerUnit,
         lineTotal,
@@ -311,9 +311,9 @@ export class OrdersService {
         'oi.quantity',
         'oi.pricePerUnit',
 
-        'v.variantId',
+        'v.productDetailId',
         'v.imageUrl',
-        'v.variantName',
+        'v.name',
 
         'pr.productId',
         'pr.productName',
@@ -412,10 +412,10 @@ export class OrdersService {
       },
       items: order.items?.map((item) => ({
         orderItemId: item.orderItemId,
-        variantId: item.variant?.variantId,
+        variantId: item.variant?.productDetailId,
         productId: item.variant?.product?.productId,
         productName: item.variant?.product?.productName,
-        variantName: item.variant?.variantName,
+        variantName: item.variant?.name,
         imageUrl: item.variant?.imageUrl,
         quantity: item.quantity,
         pricePerUnit: item.pricePerUnit,
@@ -643,7 +643,7 @@ export class OrdersService {
            FROM inventory_batches b
            LEFT JOIN inventory_receipt_items item ON item.item_id = b.receipt_item_id
            LEFT JOIN inventory_receipts receipt ON receipt.receipt_id = item.receipt_id
-           WHERE b.variant_id = $1 AND ${useBatchId ? 'b.batch_id' : 'b.unit_cost'} = $2
+           WHERE b.product_detail_id = $1 AND ${useBatchId ? 'b.batch_id' : 'b.unit_cost'} = $2
            AND b.remaining_quantity > 0
            ORDER BY b.created_at ASC, b.batch_id ASC LIMIT 1 FOR UPDATE OF b`,
           [variantId, lookup],
@@ -725,7 +725,7 @@ export class OrdersService {
         SET cost_price = $1,
             batch_id = $2
         WHERE order_id = $3
-        AND variant_id = $4
+        AND product_detail_id = $4
       `,
           [unitCost, batchId, orderId, variantId],
         );
@@ -776,7 +776,7 @@ export class OrdersService {
       LEFT JOIN inventory_receipt_items item ON item.item_id = b.receipt_item_id
       LEFT JOIN inventory_receipts receipt ON receipt.receipt_id = item.receipt_id
       LEFT JOIN warehouses warehouse ON warehouse.warehouse_id = receipt.warehouse_id
-      WHERE b.variant_id = $1 AND b.remaining_quantity > 0
+      WHERE b.product_detail_id = $1 AND b.remaining_quantity > 0
       ORDER BY b.created_at ASC, b.batch_id ASC
   `,
       [variantId],

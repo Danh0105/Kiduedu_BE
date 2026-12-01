@@ -9,7 +9,7 @@ export class InventoryPlatformOrderAllocation {
   @Column({ name: 'order_id', type: 'int' })
   orderId: number;
 
-  @Column({ name: 'variant_id', type: 'int' })
+  @Column({ name: 'product_detail_id', type: 'int' })
   variantId: number;
 
   @Column({ type: 'int' })

@@ -13,7 +13,7 @@ export interface StockKey {
 }
 
 /**
- * product_variant_inventory becomes a read-model when INVENTORY_PROVIDER=platform (DESIGN v2 D9):
+ * product_detail_inventory becomes a read-model when INVENTORY_PROVIDER=platform (DESIGN v2 D9):
  * stock_quantity = platform totals.onHand for (warehouse, item), refreshed after each posted op and periodically.
  */
 @Injectable()
@@ -67,7 +67,7 @@ export class InventoryPlatformReadModelService {
     const local: { variant_id: number; warehouse_id: number; stock_quantity: number }[] =
       whIds.length
         ? await this.dataSource.query(
-            'SELECT variant_id, warehouse_id, stock_quantity FROM product_variant_inventory WHERE warehouse_id = ANY($1)',
+            'SELECT product_detail_id AS variant_id, warehouse_id, stock_quantity FROM product_detail_inventory WHERE warehouse_id = ANY($1)',
             [whIds],
           )
         : [];
@@ -94,9 +94,9 @@ export class InventoryPlatformReadModelService {
 
   private async upsert(m: { query: DataSource['query'] }, k: StockKey, stock: number) {
     await m.query(
-      `INSERT INTO product_variant_inventory (variant_id, warehouse_id, stock_quantity, safety_stock, updated_at)
+      `INSERT INTO product_detail_inventory (product_detail_id, warehouse_id, stock_quantity, safety_stock, updated_at)
        VALUES ($1, $2, $3, 0, now())
-       ON CONFLICT (variant_id, warehouse_id) DO UPDATE SET stock_quantity = EXCLUDED.stock_quantity, updated_at = now()`,
+       ON CONFLICT (product_detail_id, warehouse_id) DO UPDATE SET stock_quantity = EXCLUDED.stock_quantity, updated_at = now()`,
       [k.variantId, k.warehouseId, stock],
     );
   }

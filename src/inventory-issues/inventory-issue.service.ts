@@ -76,7 +76,7 @@ export class InventoryIssueService {
         const inventory = await manager
           .createQueryBuilder(ProductVariantInventory, 'inv')
           .setLock('pessimistic_write')
-          .where('inv.variant_id = :variantId', {
+          .where('inv.product_detail_id = :variantId', {
             variantId: item.variantId,
           })
           .andWhere('inv.warehouse_id = :warehouseId', {

@@ -6,7 +6,7 @@ import { InventoryPlatformReadModelService } from './inventory-platform-read-mod
 /**
  * Background loop (single PM2 fork instance, see ecosystem.config.js):
  * - every INVENTORY_RECONCILE_INTERVAL_MS (default 60s): re-send journal ops whose lease expired (roll-forward);
- * - every 6 hours: rebuild product_variant_inventory from platform balances.
+ * - every 6 hours: rebuild product_detail_inventory from platform balances.
  * Disabled when INVENTORY_PROVIDER=legacy, NODE_ENV=test or INVENTORY_RECONCILE_INTERVAL_MS=0.
  */
 @Injectable()

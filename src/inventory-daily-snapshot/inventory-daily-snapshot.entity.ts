@@ -12,7 +12,7 @@ export class InventoryDailySnapshot {
   @PrimaryColumn({ name: 'warehouse_id' })
   warehouseId: number;
 
-  @PrimaryColumn({ name: 'variant_id' })
+  @PrimaryColumn({ name: 'product_detail_id' })
   variantId: number;
 
   @ManyToOne(() => Warehouse)
@@ -20,7 +20,7 @@ export class InventoryDailySnapshot {
   warehouse: Relation<Warehouse>;
 
   @ManyToOne(() => ProductVariant)
-  @JoinColumn({ name: 'variant_id' })
+  @JoinColumn({ name: 'product_detail_id' })
   variant: Relation<ProductVariant>;
 
   @Column({ name: 'opening_stock', default: 0 })

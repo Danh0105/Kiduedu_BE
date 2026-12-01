@@ -6,12 +6,12 @@ import { ProductVariant } from 'src/product-variant/entities/product-variant.ent
 export class InventoryTransferItem {
   @PrimaryGeneratedColumn({ name: 'item_id' }) itemId: number;
   @Column({ name: 'transfer_id' }) transferId: number;
-  @Column({ name: 'variant_id' }) variantId: number;
+  @Column({ name: 'product_detail_id' }) variantId: number;
   @Column({ type: 'int' }) quantity: number;
   @ManyToOne(() => InventoryTransfer, (d) => d.items, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'transfer_id' })
   transfer: Relation<InventoryTransfer>;
   @ManyToOne(() => ProductVariant)
-  @JoinColumn({ name: 'variant_id' })
+  @JoinColumn({ name: 'product_detail_id' })
   variant: Relation<ProductVariant>;
 }

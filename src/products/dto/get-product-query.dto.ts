@@ -1,4 +1,4 @@
-import { IsString, IsInt, IsNumber, IsOptional, IsIn, Min, Max } from 'class-validator';
+import { IsString, IsInt, IsNumber, IsOptional, IsIn, Min, Max, IsObject } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class GetProductsQueryDto {
@@ -11,4 +11,6 @@ export class GetProductsQueryDto {
   @IsOptional() @Type(() => Number) @IsIn([0, 1]) discount?: number;
   @IsOptional() @IsString() sort?: string;
   @IsOptional() @IsString() q?: string;
+  /** ?attr[color]=red,blue&attr[size]=m */
+  @IsOptional() @IsObject() attr?: Record<string, string | string[]>;
 }

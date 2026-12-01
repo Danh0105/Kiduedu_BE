@@ -30,6 +30,6 @@ import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-
     InventoryPlatformService,
     InventoryPlatformReconciliationService,
   ],
-  exports: [InventoryPlatformConfig, InventoryPlatformService],
+  exports: [InventoryPlatformConfig, InventoryPlatformService, InventoryPlatformLinksService],
 })
 export class InventoryPlatformModule {}

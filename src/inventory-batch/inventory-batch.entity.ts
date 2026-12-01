@@ -5,7 +5,7 @@ export class InventoryBatch {
   @PrimaryGeneratedColumn()
   batch_id: number;
 
-  @Column()
+  @Column({ name: 'product_detail_id' })
   variant_id: number;
 
   @Column({ nullable: true })

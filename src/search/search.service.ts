@@ -58,8 +58,8 @@ export class SearchService {
     /* ================= BASE PRICE ================= */
     (
       SELECT pvpr.price
-      FROM public.product_variant_prices pvpr
-      JOIN public.product_variants pv ON pv.variant_id = pvpr.variant_id
+      FROM public.product_detail_prices pvpr
+      JOIN public.product_details pv ON pv.product_detail_id = pvpr.product_detail_id
       WHERE pv.product_id = p.product_id
         AND pvpr.price_type = 'base'
         AND pvpr.start_at <= NOW()
@@ -71,8 +71,8 @@ export class SearchService {
     /* ================= PROMO PRICE ================= */
     (
       SELECT pvpr.price
-      FROM public.product_variant_prices pvpr
-      JOIN public.product_variants pv ON pv.variant_id = pvpr.variant_id
+      FROM public.product_detail_prices pvpr
+      JOIN public.product_details pv ON pv.product_detail_id = pvpr.product_detail_id
       WHERE pv.product_id = p.product_id
         AND pvpr.price_type = 'promo'
         AND pvpr.start_at <= NOW()

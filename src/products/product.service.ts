@@ -3,8 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, DeepPartial, EntityManager, Raw, Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { ProductImage } from '../product-image/product-image.entity';
-import { ProductVariant } from '../product-variant/entities/product-variant.entity';
-import { ProductVariantPrice } from '../product-variant-price/entities/product-variant-price.entity';
+import { ProductDetail } from '../product-details/entities/product-detail.entity';
+import { ProductDetailsService } from '../product-details/product-details.service';
+import { AuthUser, actorId, assertOwnerOrAdmin } from '../common/auth/ownership';
 import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
 
@@ -30,6 +31,8 @@ interface ProductFilters {
   fromDate?: string;
   toDate?: string;
   stockStatus?: 'in' | 'out';
+  /** Lọc theo thuộc tính EAV: { color: 'red,blue' } (so khớp option.value hoặc giá trị chữ). */
+  attr?: Record<string, string | string[]>;
 }
 @Injectable()
 export class ProductService {
@@ -37,6 +40,7 @@ export class ProductService {
     @InjectRepository(Product) private readonly repo: Repository<Product>,
     private readonly ds: DataSource,
     private readonly uploads: UploadService,
+    private readonly details: ProductDetailsService,
   ) {}
   private pagination(page = 1, limit = 20) {
     page = Number(page);
@@ -51,7 +55,7 @@ export class ProductService {
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.images', 'image')
       .leftJoinAndSelect('p.category', 'category')
-      .leftJoinAndSelect('p.variants', 'variant')
+      .leftJoinAndSelect('p.variants', 'variant', 'variant.deletedAt IS NULL')
       .leftJoinAndSelect('variant.prices', 'prices')
       .leftJoinAndSelect('variant.inventory', 'inventory');
     if (publicOnly) qb.andWhere('(p.status & :visible) <> 0', { visible: ProductStatus.Visible });
@@ -75,12 +79,34 @@ export class ProductService {
       if (filters.discount) qb.andWhere("prices.priceType = 'promo'");
     } else if (filters.discount) {
       qb.andWhere(`EXISTS (
-        SELECT 1 FROM product_variants pv
-        JOIN product_variant_prices promo ON promo.variant_id = pv.variant_id
+        SELECT 1 FROM product_details pv
+        JOIN product_detail_prices promo ON promo.product_detail_id = pv.product_detail_id
         WHERE pv.product_id = p.product_id AND promo.price_type = 'promo'
           AND promo.start_at <= CURRENT_TIMESTAMP
           AND (promo.end_at IS NULL OR promo.end_at > CURRENT_TIMESTAMP)
       )`);
+    }
+    if (filters.attr && typeof filters.attr === 'object') {
+      let n = 0;
+      for (const [code, raw] of Object.entries(filters.attr)) {
+        const values = (Array.isArray(raw) ? raw : String(raw).split(','))
+          .map((v) => String(v).trim())
+          .filter(Boolean);
+        if (!values.length) continue;
+        n++;
+        qb.andWhere(
+          `EXISTS (
+            SELECT 1 FROM product_details fd
+            JOIN product_detail_attribute_values fv ON fv.product_detail_id = fd.product_detail_id
+            JOIN attributes fa ON fa.attribute_id = fv.attribute_id
+            LEFT JOIN attribute_options fo ON fo.option_id = fv.option_id
+            WHERE fd.product_id = p.product_id AND fd.deleted_at IS NULL
+              AND fa.code = :attrCode${n}
+              AND (fo.value IN (:...attrVals${n}) OR fv.value_text IN (:...attrVals${n}))
+          )`,
+          { [`attrCode${n}`]: code, [`attrVals${n}`]: values },
+        );
+      }
     }
     if (filters.featured)
       qb.andWhere('(p.status & :featured) <> 0', { featured: ProductStatus.Featured });
@@ -89,7 +115,7 @@ export class ProductService {
     if (filters.stockStatus === 'in') qb.andWhere('inventory.stockQuantity > 0');
     if (filters.stockStatus === 'out')
       qb.andWhere(
-        'NOT EXISTS (SELECT 1 FROM product_variants pv JOIN product_variant_inventory inv ON inv.variant_id = pv.variant_id WHERE pv.product_id = p.product_id AND inv.stock_quantity > 0)',
+        'NOT EXISTS (SELECT 1 FROM product_details pv JOIN product_detail_inventory inv ON inv.product_detail_id = pv.product_detail_id WHERE pv.product_id = p.product_id AND inv.stock_quantity > 0)',
       );
     const sorts: Record<string, [string, 'ASC' | 'DESC']> = {
       name_asc: ['p.productName', 'ASC'],
@@ -126,10 +152,19 @@ export class ProductService {
   async findOne(id: number) {
     const product = await this.repo.findOne({
       where: { productId: id },
-      relations: { images: true, category: true, variants: { prices: true, inventory: true } },
+      relations: {
+        images: true,
+        category: true,
+        variants: {
+          prices: true,
+          inventory: true,
+          unit: true,
+          attributeValues: { attribute: true, option: true },
+        },
+      },
     });
     if (!product) throw new NotFoundException('Product not found');
-    return product;
+    return this.details.decorateProduct(product);
   }
   async findBySlug(slug: string) {
     const product = await this.repo.findOne({
@@ -157,7 +192,6 @@ export class ProductService {
     }
     if (body.categoryId !== undefined || body.category_id !== undefined)
       data.categoryId = Number(body.categoryId ?? body.category_id);
-    if (body.createdBy) data.createdBy = { user_id: Number(body.createdBy) };
     for (const key of ['userManual', 'cautionNotes'])
       if (body[key] !== undefined) {
         try {
@@ -178,59 +212,20 @@ export class ProductService {
   private async fileUrl(file: Express.Multer.File) {
     return file.filename ? `/uploads/${file.filename}` : this.uploads.uploadFile(file);
   }
-  private async saveVariants(
-    manager: EntityManager,
-    productId: number,
-    variants: any[],
-    files: Express.Multer.File[],
-  ) {
-    if (!Array.isArray(variants)) throw new BadRequestException('variants must be an array');
-    for (const [index, input] of variants.entries()) {
-      const variantId = input.variantId ? Number(input.variantId) : undefined;
-      const variant = variantId
-        ? await manager.findOne(ProductVariant, { where: { variantId, productId } })
-        : manager.create(ProductVariant, { productId, status: 1, specs: {} });
-      if (!variant) throw new BadRequestException('Variant does not belong to this product');
-      for (const key of ['variantName', 'sku', 'barcode', 'imageUrl', 'specs'])
-        if (input[key] !== undefined) variant[key] = input[key];
-      if (input.status !== undefined) variant.status = Number(input.status);
-      if (!variant.variantName) throw new BadRequestException('variantName is required');
-      const image = files.find((f) => f.fieldname === `variantImage_${index}`);
-      if (image) variant.imageUrl = await this.fileUrl(image);
-      await manager.save(variant);
-      if (input.prices !== undefined) {
-        if (!Array.isArray(input.prices)) throw new BadRequestException('prices must be an array');
-        for (const price of input.prices) {
-          if (
-            !Number.isFinite(Number(price.price)) ||
-            Number(price.price) < 0 ||
-            !['base', 'promo'].includes(price.priceType ?? 'base')
-          )
-            throw new BadRequestException('Invalid variant price');
-          await manager.save(
-            manager.create(ProductVariantPrice, {
-              variantId: variant.variantId,
-              price: Number(price.price),
-              priceType: price.priceType ?? 'base',
-              currencyCode: price.currencyCode ?? 'VND',
-              startAt: price.startAt ? new Date(price.startAt) : new Date(),
-              endAt: price.endAt ? new Date(price.endAt) : null,
-            }),
-          );
-        }
-      }
-    }
-  }
   async create(
     body: Record<string, any>,
     images: { file: Express.Multer.File; isPrimary: boolean }[] = [],
     variantFiles: Express.Multer.File[] = [],
-    _req?: unknown,
+    req?: { user?: AuthUser },
   ) {
+    const user = req?.user ?? null;
     const fields = this.productFields(body);
     if (!fields.productName?.trim()) throw new BadRequestException('productName is required');
     fields.slug ??= slugify(fields.productName, { lower: true, strict: true, locale: 'vi' });
-    return this.ds.transaction(async (manager) => {
+    const creator = actorId(user);
+    if (creator) fields.createdBy = { user_id: creator };
+    let touched: number[] = [];
+    const created = await this.ds.transaction(async (manager) => {
       const product = await manager.save(manager.create(Product, fields));
       for (const [sortOrder, image] of images.entries())
         await manager.save(
@@ -241,22 +236,34 @@ export class ProductService {
             sortOrder,
           }),
         );
-      await this.saveVariants(manager, product.productId, body.variants ?? [], variantFiles);
-      return manager.findOne(Product, {
-        where: { productId: product.productId },
-        relations: { images: true, variants: { prices: true } },
-      });
+      touched = await this.details.saveDetails(
+        manager,
+        product,
+        body.variants ?? body.details ?? [],
+        variantFiles,
+        user,
+      );
+      return product.productId;
     });
+    await this.details.syncPlatform(touched);
+    return this.findOne(created);
   }
   async update(
     id: number,
     body: Record<string, any>,
     files: Express.Multer.File[] = [],
-    _req?: unknown,
+    req?: { user?: AuthUser },
   ) {
-    return this.ds.transaction(async (manager) => {
+    const user = req?.user ?? null;
+    let touched: number[] = [];
+    await this.ds.transaction(async (manager) => {
       const product = await manager.findOne(Product, { where: { productId: id } });
       if (!product) throw new NotFoundException('Product not found');
+      const [owner] = await manager.query(
+        'SELECT created_by FROM products WHERE product_id = $1 FOR UPDATE',
+        [id],
+      );
+      assertOwnerOrAdmin(user, owner?.created_by, 'sản phẩm này');
       manager.merge(Product, product, this.productFields(body, product.status));
       await manager.save(product);
       const newImageFiles = files.filter((file) => file.fieldname === 'newImages');
@@ -348,16 +355,42 @@ export class ProductService {
             }),
           );
       }
-      if (body.variants) await this.saveVariants(manager, id, body.variants, files);
-      return manager.findOne(Product, {
-        where: { productId: id },
-        relations: { images: true, variants: { prices: true } },
-      });
+      const detailInputs = body.variants ?? body.details;
+      if (detailInputs)
+        touched = await this.details.saveDetails(manager, product, detailInputs, files, user);
     });
+    await this.details.syncPlatform(touched);
+    return this.findOne(id);
   }
-  async remove(id: number, _req?: unknown, _deleteBy?: number) {
-    const product = await this.findOne(id);
-    await this.repo.remove(product);
+  /**
+   * Chỉ admin hoặc người tạo. Sản phẩm có SKU đã phát sinh đơn/kho → ẩn sản phẩm (bỏ cờ Visible)
+   * và xoá mềm các SKU; chưa phát sinh → xoá cứng.
+   */
+  async remove(id: number, req?: { user?: AuthUser }) {
+    return this.ds.transaction(async (m) => {
+      const [row] = await m.query(
+        'SELECT product_id, created_by, status FROM products WHERE product_id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!row) throw new NotFoundException('Product not found');
+      assertOwnerOrAdmin(req?.user, row.created_by, 'sản phẩm này');
+      const details = await m.find(ProductDetail, { where: { productId: id } });
+      let used = false;
+      for (const d of details) if (await this.details.isUsed(m, d.productDetailId)) used = true;
+      if (!used) {
+        await m.delete(Product, { productId: id });
+        return { mode: 'hard' as const };
+      }
+      await m.query('UPDATE products SET status = status & ~$2::int WHERE product_id = $1', [
+        id,
+        ProductStatus.Visible,
+      ]);
+      await m.query(
+        'UPDATE product_details SET deleted_at = COALESCE(deleted_at, now()), status = 0 WHERE product_id = $1',
+        [id],
+      );
+      return { mode: 'soft' as const };
+    });
   }
   async buildHomeDataUltraFast() {
     const [newProducts, featuredProducts, promotionProducts] = await Promise.all([

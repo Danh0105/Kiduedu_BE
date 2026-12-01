@@ -1,5 +1,5 @@
 /**
- * Cutover tool: move current stock from Kiduedu_BE (product_variant_inventory / inventory_batches) to the
+ * Cutover tool: move current stock from Kiduedu_BE (product_detail_inventory / inventory_batches) to the
  * Inventory Platform as OPENING documents (GĐ2, all warehouses at once — DECISIONS-2026-11-30 Q5).
  *
  *   node dist/inventory-platform/cutover/cutover.cli.js report                       # read-only
@@ -36,19 +36,19 @@ async function main() {
     const client = app.get(InventoryPlatformClient);
 
     const stock: StockRow[] = await ds.query(
-      'SELECT variant_id, warehouse_id, stock_quantity FROM product_variant_inventory ORDER BY warehouse_id, variant_id',
+      'SELECT product_detail_id AS variant_id, warehouse_id, stock_quantity FROM product_detail_inventory ORDER BY warehouse_id, product_detail_id',
     );
     const batches: LegacyBatch[] = await ds.query(`
-      SELECT b.batch_id, b.variant_id, b.unit_cost, b.remaining_quantity, r.warehouse_id
+      SELECT b.batch_id, b.product_detail_id AS variant_id, b.unit_cost, b.remaining_quantity, r.warehouse_id
         FROM inventory_batches b
         LEFT JOIN inventory_receipt_items i ON i.item_id = b.receipt_item_id
         LEFT JOIN inventory_receipts r ON r.receipt_id = i.receipt_id
        WHERE b.remaining_quantity > 0`);
     const lastCostRows: { variant_id: number; unit_cost: string }[] = await ds.query(`
-      SELECT DISTINCT ON (i.variant_id) i.variant_id, i.unit_cost
+      SELECT DISTINCT ON (i.product_detail_id) i.product_detail_id AS variant_id, i.unit_cost
         FROM inventory_receipt_items i JOIN inventory_receipts r ON r.receipt_id = i.receipt_id
-       WHERE r.type = 'import' AND i.variant_id IS NOT NULL
-       ORDER BY i.variant_id, i.created_at DESC`);
+       WHERE r.type = 'import' AND i.product_detail_id IS NOT NULL
+       ORDER BY i.product_detail_id, i.created_at DESC`);
     const lastCost = new Map(lastCostRows.map((r) => [Number(r.variant_id), Number(r.unit_cost)]));
     const inTransit: { n: string }[] = await ds.query(
       `SELECT count(*) n FROM inventory_transfers WHERE status = 'IN_TRANSIT'`,
@@ -192,7 +192,7 @@ async function main() {
         batch_id: number | null;
         cost_price: string | null;
       }[] = await ds.query(
-        'SELECT variant_id, quantity, batch_id, cost_price FROM order_items WHERE order_id = $1',
+        'SELECT product_detail_id AS variant_id, quantity, batch_id, cost_price FROM order_items WHERE order_id = $1',
         [order_id],
       );
       if (!receipt?.warehouse_id || !items.length) {
@@ -214,7 +214,7 @@ async function main() {
           platformBatchId = link?.platform_id ?? null;
         }
         await ds.query(
-          `INSERT INTO inventory_platform_order_allocations (order_id, variant_id, quantity, warehouse_id, platform_batch_id, unit_cost, legacy_deducted)
+          `INSERT INTO inventory_platform_order_allocations (order_id, product_detail_id, quantity, warehouse_id, platform_batch_id, unit_cost, legacy_deducted)
            VALUES ($1, $2, $3, $4, $5, $6, true)`,
           [
             order_id,

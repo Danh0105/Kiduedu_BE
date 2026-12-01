@@ -55,7 +55,7 @@ export class InventoryTransferService {
         const sourceInventory = await manager
           .createQueryBuilder(ProductVariantInventory, 'inv')
           .setLock('pessimistic_write')
-          .where('inv.variant_id = :variantId', { variantId: item.variantId })
+          .where('inv.product_detail_id = :variantId', { variantId: item.variantId })
           .andWhere('inv.warehouse_id = :warehouseId', { warehouseId: dto.fromWarehouse })
           .getOne();
 

@@ -60,41 +60,124 @@ export class InventoryPlatformLinksService {
     return this.findLocalId('warehouse', platformWarehouseId);
   }
 
-  // ---------------- variants / items ----------------
+  // ---------------- units ----------------
+  private readonly units = new Set<string>();
+
+  /** Make sure a unit code exists on the platform (items reference baseUnit by code). */
+  async ensureUnit(unit: {
+    code: string;
+    name: string;
+    dimension: string;
+    allowsFraction: boolean;
+  }) {
+    if (this.units.has(unit.code)) return;
+    const listed = await this.client.get<any>('/v1/units');
+    const rows: { code: string }[] = Array.isArray(listed) ? listed : (listed?.data ?? []);
+    if (!rows.some((u) => u.code === unit.code)) {
+      try {
+        await this.client.post(
+          '/v1/units',
+          {
+            code: unit.code,
+            name: unit.name.slice(0, 100),
+            dimension: unit.dimension,
+            factorToDimensionBase: '1',
+            allowsFraction: unit.allowsFraction,
+          },
+          { idempotencyKey: `kido-unit-${unit.code}-create` },
+        );
+      } catch (e) {
+        if (!(e instanceof PlatformError) || e.platformStatus !== 409) throw e;
+      }
+    }
+    this.units.add(unit.code);
+  }
+
+  // ---------------- product details (variants) / items ----------------
+  /** Settings of a product detail that map onto the platform item. */
+  private async detailItemSpec(variantId: number) {
+    const [v] = await this.dataSource.query(
+      `SELECT d.product_detail_id, d.name, d.sku, d.tracking_type, d.allocation_strategy, d.require_expiry,
+              d.low_stock_threshold, p.product_name,
+              u.code AS unit_code, u.name AS unit_name, u.dimension AS unit_dimension, u.allows_fraction
+         FROM product_details d
+         LEFT JOIN products p ON p.product_id = d.product_id
+         LEFT JOIN product_units u ON u.unit_id = d.unit_id
+        WHERE d.product_detail_id = $1`,
+      [variantId],
+    );
+    if (!v) throw new BadRequestException(`Sản phẩm chi tiết ${variantId} không tồn tại`);
+    const unit = {
+      code: v.unit_code ?? 'pcs',
+      name: v.unit_name ?? 'Cái',
+      dimension: v.unit_dimension ?? 'COUNT',
+      allowsFraction: v.allows_fraction ?? false,
+    };
+    const name = [v.product_name, v.name].filter(Boolean).join(' - ') || platformItemSku(variantId);
+    return {
+      unit,
+      item: {
+        name: name.slice(0, 255),
+        baseUnit: unit.code,
+        trackingType: v.tracking_type ?? 'BATCH',
+        allocationStrategy: v.allocation_strategy ?? 'FIFO',
+        requireExpiryDate: Boolean(v.require_expiry),
+        ...(v.low_stock_threshold != null
+          ? { lowStockThreshold: String(v.low_stock_threshold) }
+          : {}),
+      },
+      localSku: v.sku ?? null,
+    };
+  }
+
   async ensureVariant(variantId: number): Promise<string> {
     const existing = await this.findPlatformId('variant', variantId);
     if (existing) return existing;
-    const [v] = await this.dataSource.query(
-      `SELECT pv.variant_id, pv.variant_name, pv.sku, p.product_name
-         FROM product_variants pv LEFT JOIN products p ON p.product_id = pv.product_id
-        WHERE pv.variant_id = $1`,
-      [variantId],
-    );
-    if (!v) throw new BadRequestException(`Biến thể ${variantId} không tồn tại`);
+    const spec = await this.detailItemSpec(variantId);
     const externalProductId = variantExternalId(variantId);
     const found = await this.client.get<{ data: { id: string }[] }>('/v1/items', {
       externalProductId,
     });
     let itemId = found.data?.[0]?.id;
     if (!itemId) {
-      const name =
-        [v.product_name, v.variant_name].filter(Boolean).join(' - ') || platformItemSku(variantId);
+      await this.ensureUnit(spec.unit);
       const created = await this.client.post<{ id: string }>(
         '/v1/items',
         {
           sku: platformItemSku(variantId),
-          name: name.slice(0, 255),
-          baseUnit: 'pcs',
-          trackingType: 'BATCH',
-          allocationStrategy: 'FIFO',
+          ...spec.item,
           externalProductId,
-          metadata: { localVariantId: variantId, localSku: v.sku ?? null },
+          metadata: { localVariantId: variantId, localSku: spec.localSku },
         },
         { idempotencyKey: `kido-item-variant-${variantId}-create` },
       );
       itemId = created.id;
     }
     return this.saveLink('variant', variantId, itemId);
+  }
+
+  /** Is this product detail already registered on the platform? */
+  async hasVariantLink(variantId: number): Promise<boolean> {
+    return (await this.findPlatformId('variant', variantId)) != null;
+  }
+
+  /**
+   * Push changed settings of an already-linked product detail to its platform item.
+   * trackingType/baseUnit are only sent when `includeLocked` (the platform rejects them once stock exists).
+   */
+  async syncVariant(variantId: number, includeLocked = false): Promise<void> {
+    const itemId = await this.findPlatformId('variant', variantId);
+    if (!itemId) return; // created lazily with current settings on first stock operation
+    const spec = await this.detailItemSpec(variantId);
+    const current = await this.client.get<{ version: number }>(`/v1/items/${itemId}`);
+    const { trackingType, baseUnit, ...rest } = spec.item;
+    if (includeLocked) await this.ensureUnit(spec.unit);
+    await this.client.patch(`/v1/items/${itemId}`, {
+      version: current.version,
+      ...rest,
+      lowStockThreshold: spec.item.lowStockThreshold ?? null,
+      ...(includeLocked ? { trackingType, baseUnit } : {}),
+    });
   }
 
   async variantLocalId(platformItemId: string): Promise<number | null> {

@@ -18,7 +18,7 @@ export class InventoryReceiptItem {
   receiptId: number;
 
   @Column('int', {
-    name: 'variant_id',
+    name: 'product_detail_id',
     nullable: true,
   })
   variantId: number | null;
@@ -56,6 +56,6 @@ export class InventoryReceiptItem {
   @ManyToOne(() => ProductVariant, (v) => v.receiptItems, {
     onDelete: 'CASCADE',
   })
-  @JoinColumn({ name: 'variant_id' })
+  @JoinColumn({ name: 'product_detail_id' })
   variant: Relation<ProductVariant>;
 }

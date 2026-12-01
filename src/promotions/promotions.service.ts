@@ -87,15 +87,15 @@ export class PromotionsService {
           THEN NULL
           ELSE MIN(base.price)
         END AS base_price
-      FROM product_variants v
+      FROM product_details v
 
-      LEFT JOIN product_variant_prices promo
-        ON promo.variant_id = v.variant_id
+      LEFT JOIN product_detail_prices promo
+        ON promo.product_detail_id = v.product_detail_id
         AND promo.price_type = 'promo'
         AND NOW() BETWEEN promo.start_at AND promo.end_at
 
-      LEFT JOIN product_variant_prices base
-        ON base.variant_id = v.variant_id
+      LEFT JOIN product_detail_prices base
+        ON base.product_detail_id = v.product_detail_id
         AND base.price_type = 'base'
 
       WHERE v.product_id = pr.product_id

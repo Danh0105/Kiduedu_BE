@@ -9,14 +9,14 @@ import { InventoryReceiptService } from './inventory-receipt.service';
 import { InventoryReceiptController } from './inventory-receipt.controller';
 import { InventoryDailySnapshotModule } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.module';
 import { InventoryTransactionModule } from 'src/inventory-transactions/inventory-transaction.module';
-import { ProductVariantModule } from 'src/product-variant/product-variant.module';
+import { ProductDetailsModule } from 'src/product-details/product-details.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([InventoryReceipt, InventoryReceiptItem, ProductVariantInventory]),
     InventoryTransactionModule,
     InventoryDailySnapshotModule,
-    ProductVariantModule,
+    ProductDetailsModule,
   ],
   providers: [InventoryReceiptService],
   controllers: [InventoryReceiptController],

@@ -29,8 +29,9 @@ import { ProductVariant } from '../product-variant/entities/product-variant.enti
 import { ProductVariantPrice } from '../product-variant-price/entities/product-variant-price.entity';
 import { Attribute } from '../products/entities/attribute.entity';
 import { CategoryAttribute } from '../products/entities/category-attribute.entity';
-import { ProductVariantRentalPrice } from '../products/entities/product-variant-rental-price.entity';
-import { ProductVariantRental } from '../products/entities/product-variant-rental.entity';
+import { AttributeOption } from '../products/entities/attribute-option.entity';
+import { ProductDetailAttributeValue } from '../product-details/entities/product-detail-attribute-value.entity';
+import { ProductUnit } from '../product-units/product-unit.entity';
 import { Product } from '../products/entities/product.entity';
 import { PromotionApplicability } from '../promotions/entities/promotion-applicability.entity';
 import { PromotionBanner } from '../promotions/entities/promotion-banner.entity';
@@ -81,8 +82,9 @@ export const DATABASE_ENTITIES = [
   ProductVariantPrice,
   Attribute,
   CategoryAttribute,
-  ProductVariantRentalPrice,
-  ProductVariantRental,
+  AttributeOption,
+  ProductDetailAttributeValue,
+  ProductUnit,
   Product,
   PromotionApplicability,
   PromotionBanner,

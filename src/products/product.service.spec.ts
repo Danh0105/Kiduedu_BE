@@ -4,6 +4,8 @@ import { Product } from './entities/product.entity';
 import { ProductService } from './product.service';
 
 describe('ProductService image updates', () => {
+  // Người tạo sản phẩm (created_by = 7) được sửa.
+  const req = { user: { user_id: 7, role: { id: 3, name: 'staff' } } };
   const buildService = (currentImages: ProductImage[]) => {
     const product = { productId: 10, status: 4 } as Product;
     const saved: ProductImage[] = [];
@@ -18,6 +20,7 @@ describe('ProductService image updates', () => {
       remove: jest.fn(async () => undefined),
       create: jest.fn((_entity, fields) => fields),
       count: jest.fn(async () => currentImages.length),
+      query: jest.fn(async () => [{ created_by: 7 }]),
     };
     const dataSource = {
       transaction: jest.fn(async (callback) => callback(manager)),
@@ -25,7 +28,18 @@ describe('ProductService image updates', () => {
     const uploadService = {
       uploadFile: jest.fn(async () => '/uploads/new-image.png'),
     };
-    const service = new ProductService({} as never, dataSource as never, uploadService as never);
+    const repo = { findOne: jest.fn(async () => product) };
+    const details = {
+      saveDetails: jest.fn(async () => []),
+      syncPlatform: jest.fn(async () => undefined),
+      decorateProduct: jest.fn(async (p) => p),
+    };
+    const service = new ProductService(
+      repo as never,
+      dataSource as never,
+      uploadService as never,
+      details as never,
+    );
 
     return { service, manager, saved, uploadService };
   };
@@ -61,6 +75,7 @@ describe('ProductService image updates', () => {
         ],
       },
       [file],
+      req,
     );
 
     expect(manager.remove).toHaveBeenCalledWith([removed]);
@@ -83,7 +98,7 @@ describe('ProductService image updates', () => {
     } as ProductImage;
     const { service, manager } = buildService([existing]);
 
-    await service.update(10, { imageManifest: [] });
+    await service.update(10, { imageManifest: [] }, [], req);
 
     expect(manager.remove).toHaveBeenCalledWith([existing]);
   });
@@ -92,8 +107,16 @@ describe('ProductService image updates', () => {
     const existing = { imageId: 1, productId: 10 } as ProductImage;
     const { service, manager } = buildService([existing]);
 
-    await service.update(10, { images: [] });
+    await service.update(10, { images: [] }, [], req);
 
     expect(manager.remove).not.toHaveBeenCalled();
+  });
+  it('forbids non-owner non-admin users', async () => {
+    const { service } = buildService([]);
+    await expect(
+      service.update(10, { images: [] }, [], {
+        user: { user_id: 8, role: { id: 3, name: 'staff' } },
+      }),
+    ).rejects.toThrow('Chỉ admin hoặc người tạo');
   });
 });

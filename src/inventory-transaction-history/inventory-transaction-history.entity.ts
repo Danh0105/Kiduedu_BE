@@ -9,7 +9,7 @@ export class InventoryTransactionHistory {
   @Column({ name: 'type' })
   type: string;
 
-  @Column({ name: 'variant_id' })
+  @Column({ name: 'product_detail_id' })
   variantId: number;
 
   @Column({ name: 'warehouse_id' })

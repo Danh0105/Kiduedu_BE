@@ -18,7 +18,7 @@ export class OrderItem {
   @JoinColumn({ name: 'order_id' })
   order: Relation<Order>;
 
-  @Column({ name: 'variant_id', type: 'int', nullable: true })
+  @Column({ name: 'product_detail_id', type: 'int', nullable: true })
   variantId: number | null;
 
   @ManyToOne(() => ProductVariant, (variant) => variant.orderItems, {
@@ -26,7 +26,7 @@ export class OrderItem {
     onDelete: 'RESTRICT', // không cho xóa variant khi đã có order
     onUpdate: 'CASCADE',
   })
-  @JoinColumn({ name: 'variant_id', referencedColumnName: 'variantId' })
+  @JoinColumn({ name: 'product_detail_id', referencedColumnName: 'productDetailId' })
   variant: Relation<ProductVariant | null>;
 
   @Column({ type: 'int', default: 1 })

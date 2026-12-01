@@ -11,12 +11,12 @@ export enum InventoryIssueItemStatus {
 export class InventoryIssueItem {
   @PrimaryGeneratedColumn({ name: 'item_id', type: 'bigint' }) itemId: number;
   @Column({ name: 'issue_id', type: 'bigint' }) issueId: number;
-  @Column({ name: 'variant_id' }) variantId: number;
+  @Column({ name: 'product_detail_id' }) variantId: number;
   @Column({ type: 'int' }) quantity: number;
   @ManyToOne(() => InventoryIssue, (d) => d.items, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'issue_id' })
   issue: Relation<InventoryIssue>;
   @ManyToOne(() => ProductVariant)
-  @JoinColumn({ name: 'variant_id' })
+  @JoinColumn({ name: 'product_detail_id' })
   variant: Relation<ProductVariant>;
 }

@@ -162,7 +162,7 @@ export class InventoryPlatformService implements OnModuleInit {
         for (const [variantId, v] of perVariant) {
           if (!v.known || !v.qty) continue;
           await m.query(
-            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND variant_id = $3',
+            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND product_detail_id = $3',
             [Math.round((v.cost / v.qty) * 100) / 100, orderId, variantId],
           );
         }
@@ -636,7 +636,7 @@ export class InventoryPlatformService implements OnModuleInit {
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status !== 'Pending') throw new BadRequestException('Đơn đã xử lý');
       const lines: { variant_id: number; quantity: number }[] = await m.query(
-        'SELECT variant_id, quantity FROM order_items WHERE order_id = $1',
+        'SELECT product_detail_id AS variant_id, quantity FROM order_items WHERE order_id = $1',
         [orderId],
       );
       const required = new Map<number, number>();
@@ -672,7 +672,7 @@ export class InventoryPlatformService implements OnModuleInit {
         const lineCosts = chosen.filter((c) => c.variantId === variantId && c.unitCost != null);
         if (lineCosts.length) {
           await m.query(
-            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND variant_id = $3',
+            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND product_detail_id = $3',
             [lineCosts[0].unitCost, orderId, variantId],
           );
         }
@@ -727,7 +727,7 @@ export class InventoryPlatformService implements OnModuleInit {
     if (existing?.status === 'POSTED') return;
 
     const items: { variant_id: number; quantity: number }[] = await this.dataSource.query(
-      'SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY order_item_id',
+      'SELECT product_detail_id AS variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY order_item_id',
       [orderId],
     );
     if (!items.length || items.some((i) => !i.variant_id))
