@@ -64,3 +64,6 @@ public/uploads/
 !.env.sample
 
 *.md
+
+# AI workflow artifacts
+.ai/
