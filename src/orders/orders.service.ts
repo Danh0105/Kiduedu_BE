@@ -17,6 +17,7 @@ import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-r
 import { ProductVariantInventory } from 'src/inventory/entities/product-variant-inventory.entity';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
 import { CustomerAddressService } from 'src/customer-address/customer-address.service';
+import { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -31,6 +32,7 @@ export class OrdersService {
 
     private readonly platform: InventoryPlatformService,
     private readonly customerAddresses: CustomerAddressService,
+    private readonly paymentMethods: PaymentMethodsService,
   ) {}
 
   // ===============================
@@ -40,6 +42,7 @@ export class OrdersService {
     if (!data.items || data.items.length === 0) {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
     }
+    await this.paymentMethods.assertEnabled(data.paymentMethod);
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(Order);

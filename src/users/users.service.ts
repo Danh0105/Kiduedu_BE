@@ -14,6 +14,7 @@ import { User, CustomerType } from './entities/user.entity';
 import { Cart } from 'src/cart/entities/cart.entity';
 import { Address } from './entities/address.entity';
 import { CustomerAddressService } from 'src/customer-address/customer-address.service';
+import { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
 import { UserProfileIndividual } from './entities/user_profile_individual.entity';
 import { UserProfileBusiness } from './entities/user_profile_business.entity';
 import { Order } from 'src/orders/entities/order.entity';
@@ -102,6 +103,7 @@ export class UsersService {
     private readonly userPermissionRepo: Repository<UserPermission>,
     private readonly emailQueueService: EmailQueueService,
     private readonly customerAddresses: CustomerAddressService,
+    private readonly paymentMethods: PaymentMethodsService,
   ) {}
 
   /* ==== EMAIL VERIFY HELPERS (đúng vị trí) ==== */
@@ -271,6 +273,7 @@ export class UsersService {
     if (!Array.isArray(data.items) || data.items.length === 0) {
       throw new BadRequestException('Items must not be empty');
     }
+    await this.paymentMethods.assertEnabled(data.paymentMethod);
 
     try {
       return await this.createUserAndOrderTransactional(data, customerId);

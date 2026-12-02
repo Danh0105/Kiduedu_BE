@@ -19,6 +19,7 @@ import { PolicyModule } from './policy/policy.module';
 import { CustomerServiceModule } from './customer-service/customer-service.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { OrdersModule } from './orders/order.module';
+import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { BannerModule } from './banners/banner.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
 import { VnpayModule } from './vnpay/vnpay.module';
@@ -151,6 +152,7 @@ import { CustomersModule } from './customers/customers.module';
     CustomerServiceModule,
     CustomersModule,
     OrdersModule,
+    PaymentMethodsModule,
     BannerModule,
     ChatbotModule,
     NotifyBillModule,

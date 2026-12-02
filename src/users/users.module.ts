@@ -12,6 +12,7 @@ import { EmailQueueModule } from 'src/email/email.queue.module';
 import { Role } from '../role/entities/role.entity';
 import { RolesModule } from 'src/role/roles.module';
 import { UserPermission } from './entities/user-permission.entity';
+import { PaymentMethodsModule } from 'src/payment-methods/payment-methods.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { UserPermission } from './entities/user-permission.entity';
     ]),
     EmailQueueModule,
     RolesModule,
+    PaymentMethodsModule,
   ],
 
   providers: [UsersService],

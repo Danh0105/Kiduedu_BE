@@ -13,6 +13,7 @@ import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-r
 import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-receipt.entity';
 import { InventoryModule } from 'src/inventory/inventory.module';
 import { InventoryBatchModule } from 'src/inventory-batch/inventory-batch.module';
+import { PaymentMethodsModule } from 'src/payment-methods/payment-methods.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { InventoryBatchModule } from 'src/inventory-batch/inventory-batch.module
     AdminActivityModule,
     InventoryModule,
     InventoryBatchModule,
+    PaymentMethodsModule,
   ],
 
   controllers: [OrdersController],
