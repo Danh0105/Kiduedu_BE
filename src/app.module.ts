@@ -45,6 +45,7 @@ import { ProductDetailsModule } from './product-details/product-details.module';
 import { AttributesModule } from './attributes/attributes.module';
 import { ProductUnitsModule } from './product-units/product-units.module';
 import { InventoryPlatformModule } from './inventory-platform/inventory-platform.module';
+import { CustomersModule } from './customers/customers.module';
 @Module({
   imports: [
     CacheModule.registerAsync({
@@ -148,6 +149,7 @@ import { InventoryPlatformModule } from './inventory-platform/inventory-platform
     SearchModule,
     PolicyModule,
     CustomerServiceModule,
+    CustomersModule,
     OrdersModule,
     BannerModule,
     ChatbotModule,
