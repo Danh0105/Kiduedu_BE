@@ -2,6 +2,7 @@ import { AdminActivityLog } from '../admin/admin-activity-log.entity';
 import { Banner } from '../banners/entities/banner.entity';
 import { CartItem } from '../cart/entities/cart-item.entity';
 import { Cart } from '../cart/entities/cart.entity';
+import { CustomerAddress } from '../customer-address/entities/customer-address.entity';
 import { Category } from '../categories/entities/category.entity';
 import { ChatbotNode } from '../chatbot/entities/chatbot-node.entity';
 import { ChatbotOption } from '../chatbot/entities/chatbot-option.entity';
@@ -94,6 +95,7 @@ export const DATABASE_ENTITIES = [
   Supplier,
   PageView,
   Address,
+  CustomerAddress,
   UserPermission,
   User,
   UserProfileBusiness,

@@ -11,11 +11,12 @@ import { Repository, DataSource, EntityManager } from 'typeorm';
 import { User, CustomerType } from './entities/user.entity';
 import { Cart } from 'src/cart/entities/cart.entity';
 import { Address } from './entities/address.entity';
+import { CustomerAddressService } from 'src/customer-address/customer-address.service';
 import { UserProfileIndividual } from './entities/user_profile_individual.entity';
 import { UserProfileBusiness } from './entities/user_profile_business.entity';
 import { Order } from 'src/orders/entities/order.entity';
 import { OrderItem } from 'src/orders/entities/order-item.entity';
-import { AddressDto, CreateUserDto, PaymentMethod } from './dto/create-user.dto';
+import { CreateUserDto, PaymentMethod } from './dto/create-user.dto';
 import { EmailQueueService } from 'src/email/email.queue.service';
 import * as bcrypt from 'bcryptjs';
 import { UserPermission } from './entities/user-permission.entity';
@@ -98,6 +99,7 @@ export class UsersService {
     @InjectRepository(UserPermission)
     private readonly userPermissionRepo: Repository<UserPermission>,
     private readonly emailQueueService: EmailQueueService,
+    private readonly customerAddresses: CustomerAddressService,
   ) {}
 
   /* ==== EMAIL VERIFY HELPERS (đúng vị trí) ==== */
@@ -161,62 +163,36 @@ export class UsersService {
     });
   }
 
-  async createUser(data: CreateUserDto): Promise<{
+  async createUser(
+    data: CreateUserDto,
+    customerId?: number,
+  ): Promise<{
     user: User;
     order: Order | null;
     items: OrderItem[] | null;
     message?: string;
   }> {
     if (!data?.email) throw new BadRequestException('Email is required');
+    if (data.customerAddressId !== undefined && customerId === undefined) {
+      throw new BadRequestException('Địa chỉ giao hàng không hợp lệ');
+    }
     if (!Array.isArray(data.items) || data.items.length === 0) {
       throw new BadRequestException('Items must not be empty');
     }
 
     try {
-      return await this.createUserAndOrderTransactional(data);
+      return await this.createUserAndOrderTransactional(data, customerId);
     } catch (e: any) {
-      if (e?.code === '23505') {
+      if (customerId === undefined && e?.code === '23505') {
         return await this.createOrderForExistingEmail(data);
       }
       throw e;
     }
   }
 
-  private normalizeStr(v?: string | null): string {
-    return (v ?? '').trim().toLowerCase();
-  }
-
-  private isSameAddress(dto: AddressDto, entity: Address): boolean {
-    return (
-      this.normalizeStr(dto.full_name) ===
-        this.normalizeStr((entity as any).full_name ?? (entity as any).fullName) &&
-      this.normalizeStr(dto.phone_number) ===
-        this.normalizeStr((entity as any).phone_number ?? (entity as any).phoneNumber) &&
-      this.normalizeStr(dto.street) === this.normalizeStr(entity.street) &&
-      this.normalizeStr(dto.ward) === this.normalizeStr(entity.ward) &&
-      this.normalizeStr(dto.district) === this.normalizeStr(entity.district) &&
-      this.normalizeStr(dto.city) === this.normalizeStr(entity.city)
-    );
-  }
-
-  private async resolveAddress(
-    mgr: EntityManager,
-    user: User,
-    addressDto?: AddressDto,
-  ): Promise<Address | null> {
-    if (!addressDto) return null;
-
-    const existingAddresses = user.addresses ?? [];
-    const existed = existingAddresses.find((addr) => this.isSameAddress(addressDto, addr));
-
-    if (existed) return existed;
-
-    return await mgr.save(mgr.create(Address, { ...addressDto, user }));
-  }
-
   /* ========== CREATE USER + ORDER TRANSACTION ========== */
 
-  private async createUserAndOrderTransactional(data: CreateUserDto) {
+  private async createUserAndOrderTransactional(data: CreateUserDto, customerId?: number) {
     const qr = this.dataSource.createQueryRunner();
     await qr.connect();
     await qr.startTransaction();
@@ -230,9 +206,12 @@ export class UsersService {
         1) KIỂM TRA USER ĐÃ TỒN TẠI?
       ============================== */
       let savedUser = await mgr.getRepository(User).findOne({
-        where: { email },
+        where: customerId === undefined ? { email } : { user_id: customerId },
         relations: { cart: true, addresses: true },
       });
+      if (!savedUser && customerId !== undefined) {
+        throw new BadRequestException('Tài khoản khách hàng không tồn tại');
+      }
 
       /* 🚨 Nếu user đã tồn tại nhưng CHƯA xác thực → chặn tạo đơn + gửi lại email */
       /*   if (savedUser && !savedUser.emailVerified) {
@@ -318,7 +297,13 @@ export class UsersService {
       =============================== */
 
       if (!savedUser.addresses) savedUser.addresses = [];
-      const selectedAddress = await this.resolveAddress(mgr, savedUser, data.address);
+      const selectedAddress = await this.customerAddresses.resolveOrderAddress(
+        mgr,
+        savedUser.user_id,
+        customerId,
+        data.address,
+        data.customerAddressId,
+      );
 
       const { order, items } = await this._createOrderProcess(
         mgr,
@@ -360,7 +345,12 @@ export class UsersService {
 
     try {
       const mgr = qr.manager;
-      const selectedAddress = await this.resolveAddress(mgr, user, data.address);
+      const selectedAddress = await this.customerAddresses.resolveOrderAddress(
+        mgr,
+        user.user_id,
+        undefined,
+        data.address,
+      );
 
       const { order, items } = await this._createOrderProcess(
         mgr,

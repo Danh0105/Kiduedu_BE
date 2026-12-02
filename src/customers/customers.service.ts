@@ -27,6 +27,7 @@ interface CustomerDetail extends CustomerSummary {
   profileBusiness: { companyName: string; taxId: string; email: string } | null;
   addresses: {
     addressId: number;
+    label: string | null;
     fullName: string;
     phoneNumber: string;
     street: string;
@@ -47,7 +48,7 @@ interface CustomerDetail extends CustomerSummary {
 const CUSTOMER_COLUMNS = `
   u.user_id AS "userId",
   u.username,
-  COALESCE(NULLIF(i.full_name, ''), u.username) AS "fullName",
+  COALESCE(CASE WHEN trim(i.full_name) <> '' THEN i.full_name END, NULLIF(d.full_name, ''), u.username) AS "fullName",
   u.email,
   u.customer_type AS "customerType",
   b.company_name AS "companyName",
@@ -61,6 +62,7 @@ const CUSTOMER_JOINS = `
   JOIN roles r ON r.id = u.role_id AND r.name = 'CUSTOMER'
   LEFT JOIN user_profile_individual i ON i.user_id = u.user_id
   LEFT JOIN user_profile_business b ON b.user_id = u.user_id
+  LEFT JOIN customer_address d ON d.user_id = u.user_id AND d.is_default
 `;
 
 const ORDER_METRICS = `
@@ -87,6 +89,8 @@ export class CustomersService {
         WHERE ($2::text IS NULL OR (
           u.username ILIKE $2 OR u.email ILIKE $2 OR i.full_name ILIKE $2
           OR b.company_name ILIKE $2 OR b.email ILIKE $2
+          OR (NULLIF(trim(i.full_name), '') IS NULL AND d.full_name ILIKE $2)
+          OR d.phone_number ILIKE $2
           OR EXISTS (
             SELECT 1 FROM addresses a
             WHERE a."userUserId" = u.user_id AND a.phone_number ILIKE $2
@@ -107,17 +111,18 @@ export class CustomersService {
         COALESCE((
           SELECT json_agg(summary ORDER BY summary."createdAt" DESC, summary."userId" DESC)
           FROM (
-            SELECT p.*, (
+            SELECT p.*, COALESCE(d.phone_number, (
               SELECT a.phone_number FROM addresses a
               WHERE a."userUserId" = p."userId"
               ORDER BY a.is_default DESC, a.address_id DESC
               LIMIT 1
-            ) AS "phoneNumber",
+            )) AS "phoneNumber",
             COALESCE(s."orderCount", 0) AS "orderCount",
             COALESCE(s."totalSpent", 0) AS "totalSpent",
             s."lastOrderAt"
             FROM customer_page p
             LEFT JOIN order_stats s ON s.user_id = p."userId"
+            LEFT JOIN customer_address d ON d.user_id = p."userId" AND d.is_default
           ) summary
         ), '[]'::json) AS data`,
       [OrderStatus.Cancelled, pattern, customerType ?? null, limit, (page - 1) * limit],
@@ -162,13 +167,13 @@ export class CustomersService {
         CROSS JOIN LATERAL (
           SELECT COALESCE(json_agg(
             json_build_object(
-              'addressId', a.address_id, 'fullName', a.full_name, 'phoneNumber', a.phone_number,
+              'addressId', a.id, 'label', a.label, 'fullName', a.full_name, 'phoneNumber', a.phone_number,
               'street', a.street, 'ward', a.ward, 'district', a.district, 'city', a.city,
               'isDefault', a.is_default
-            ) ORDER BY a.is_default DESC, a.address_id DESC
+            ) ORDER BY a.is_default DESC, a.created_at DESC, a.id DESC
           ), '[]'::json) AS addresses
-          FROM addresses a
-          WHERE a."userUserId" = u.user_id
+          FROM customer_address a
+          WHERE a.user_id = u.user_id
         ) shipping
         WHERE u.user_id = $2
       ) detail`,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CustomerAddressModule } from 'src/customer-address/customer-address.module';
 import { Order } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { OrdersService } from './orders.service';
@@ -15,6 +16,7 @@ import { InventoryBatchModule } from 'src/inventory-batch/inventory-batch.module
 
 @Module({
   imports: [
+    CustomerAddressModule,
     TypeOrmModule.forFeature([
       Order,
       OrderItem,

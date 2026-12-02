@@ -14,6 +14,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { OptionalJwtAuthGuard, checkoutCustomerId } from 'src/auth/optional-jwt-auth.guard';
+import type { CheckoutPrincipal } from 'src/auth/optional-jwt-auth.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
@@ -60,9 +62,10 @@ export class OrdersController {
     return this.ordersService.paymentMethodStats();
   }
   @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Post()
-  create(@Body() body: CreateOrderDto) {
-    return this.ordersService.create(body);
+  create(@Body() body: CreateOrderDto, @Req() req: { user?: CheckoutPrincipal }) {
+    return this.ordersService.create(body, checkoutCustomerId(req.user));
   }
 
   @Get()

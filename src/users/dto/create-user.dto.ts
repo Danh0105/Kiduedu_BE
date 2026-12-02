@@ -2,12 +2,14 @@ import {
   IsEmail,
   IsNotEmpty,
   IsOptional,
+  IsObject,
   IsString,
   IsEnum,
   IsArray,
   ValidateNested,
   IsNumber,
   Min,
+  Max,
   IsInt,
   ValidateIf,
 } from 'class-validator';
@@ -113,9 +115,16 @@ export class CreateUserDto {
   dateOfBirth?: string;
 
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => AddressDto)
   address?: AddressDto;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  customerAddressId?: number;
 
   @IsArray()
   @ValidateNested({ each: true })

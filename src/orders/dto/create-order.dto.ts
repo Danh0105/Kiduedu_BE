@@ -1,6 +1,18 @@
 // src/orders/dto/create-order.dto.ts
-import { IsInt, IsOptional, IsString, IsArray, ValidateNested, Min, IsEnum } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsObject,
+  IsString,
+  IsArray,
+  ValidateNested,
+  Min,
+  Max,
+  IsEnum,
+  ValidateIf,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+import { AddressDto } from 'src/users/dto/create-user.dto';
 import { OrderItemInputDto } from './order-item-input.dto';
 
 /**
@@ -23,8 +35,24 @@ export class CreateOrderDto {
 
   /* ================= SHIPPING ================= */
 
+  @ValidateIf(
+    (dto) =>
+      dto.shippingAddress !== undefined || (!dto.address && dto.customerAddressId === undefined),
+  )
   @IsString()
-  shippingAddress: string;
+  shippingAddress?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AddressDto)
+  address?: AddressDto;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  customerAddressId?: number;
 
   /* ================= PROMOTION ================= */
 

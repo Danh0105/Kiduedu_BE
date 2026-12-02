@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CustomerAddressModule } from 'src/customer-address/customer-address.module';
 import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
 import { Cart } from 'src/cart/entities/cart.entity';
@@ -14,6 +15,7 @@ import { UserPermission } from './entities/user-permission.entity';
 
 @Module({
   imports: [
+    CustomerAddressModule,
     TypeOrmModule.forFeature([
       User,
       Cart,

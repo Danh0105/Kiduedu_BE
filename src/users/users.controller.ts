@@ -19,6 +19,8 @@ import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { CustomerType } from './entities/user.entity';
 import { CreateUserAdminDto } from './dto/create-user-admin';
+import { OptionalJwtAuthGuard, checkoutCustomerId } from 'src/auth/optional-jwt-auth.guard';
+import type { CheckoutPrincipal } from 'src/auth/optional-jwt-auth.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
@@ -32,36 +34,51 @@ export class UsersController {
    * API chung: Đăng ký user (cá nhân hoặc doanh nghiệp)
    * - Nếu không truyền customerType => mặc định là cá nhân
    */
+  @UseGuards(OptionalJwtAuthGuard)
   @Post('register')
-  async register(@Body() createUserDto: CreateUserDto) {
+  async register(@Body() createUserDto: CreateUserDto, @Req() req: { user?: CheckoutPrincipal }) {
     if (!createUserDto.email || !createUserDto.username) {
       throw new BadRequestException('Thiếu thông tin bắt buộc: email hoặc username');
     }
-    return this.usersService.createUser(createUserDto);
+    return this.usersService.createUser(createUserDto, checkoutCustomerId(req.user));
   }
 
   /**
    * API đăng ký doanh nghiệp
    * - Tự động set customerType = BUSINESS
    */
+  @UseGuards(OptionalJwtAuthGuard)
   @Post('register-business')
-  async registerBusiness(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.createUser({
-      ...createUserDto,
-      customerType: CustomerType.BUSINESS,
-    });
+  async registerBusiness(
+    @Body() createUserDto: CreateUserDto,
+    @Req() req: { user?: CheckoutPrincipal },
+  ) {
+    return this.usersService.createUser(
+      {
+        ...createUserDto,
+        customerType: CustomerType.BUSINESS,
+      },
+      checkoutCustomerId(req.user),
+    );
   }
 
   /**
    * API đăng ký cá nhân
    * - Tự động set customerType = INDIVIDUAL
    */
+  @UseGuards(OptionalJwtAuthGuard)
   @Post('register-individual')
-  async registerIndividual(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.createUser({
-      ...createUserDto,
-      customerType: CustomerType.INDIVIDUAL,
-    });
+  async registerIndividual(
+    @Body() createUserDto: CreateUserDto,
+    @Req() req: { user?: CheckoutPrincipal },
+  ) {
+    return this.usersService.createUser(
+      {
+        ...createUserDto,
+        customerType: CustomerType.INDIVIDUAL,
+      },
+      checkoutCustomerId(req.user),
+    );
   }
 
   /*  @Get("verify-email")

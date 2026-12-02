@@ -16,14 +16,12 @@ import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-recei
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 import { ProductVariantInventory } from 'src/inventory/entities/product-variant-inventory.entity';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { CustomerAddressService } from 'src/customer-address/customer-address.service';
 @Injectable()
 export class OrdersService {
   constructor(
     @InjectRepository(Order)
     private readonly ordersRepo: Repository<Order>,
-
-    @InjectRepository(OrderItem)
-    private readonly orderItemsRepo: Repository<OrderItem>,
 
     private readonly inventoryService: InventoryService,
 
@@ -32,46 +30,59 @@ export class OrdersService {
     private readonly adminActivityService: AdminActivityService,
 
     private readonly platform: InventoryPlatformService,
+    private readonly customerAddresses: CustomerAddressService,
   ) {}
 
   // ===============================
   // CREATE ORDER
   // ===============================
-  async create(data: CreateOrderDto): Promise<Order> {
+  async create(data: CreateOrderDto, customerId?: number): Promise<Order> {
     if (!data.items || data.items.length === 0) {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
     }
 
-    const order = this.ordersRepo.create({
-      userId: data.userId ?? null,
-      promotionId: data.promotionId ?? null,
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(Order);
+      const orderItems = manager.getRepository(OrderItem);
+      const userId = customerId ?? data.userId;
+      const shippingAddress = await this.customerAddresses.resolveOrderAddress(
+        manager,
+        userId,
+        customerId,
+        customerId === undefined ? undefined : data.address,
+        data.customerAddressId,
+      );
 
-      subtotal: 0,
-      discountAmount: 0,
-      totalAmount: 0,
+      const order = orders.create({
+        userId: userId ?? null,
+        shippingAddressId: shippingAddress?.addressId ?? null,
+        promotionId: data.promotionId ?? null,
 
-      status: OrderStatus.Pending,
+        subtotal: 0,
+        discountAmount: 0,
+        totalAmount: 0,
 
-      paymentMethod: data.paymentMethod ?? 'cod',
-      paymentStatus: data.paymentMethod === 'cod' ? 'Pending' : 'Pending',
+        status: OrderStatus.Pending,
+
+        paymentMethod: data.paymentMethod ?? 'cod',
+        paymentStatus: 'Pending',
+      });
+
+      const savedOrder = await orders.save(order);
+      const items = data.items.map((item) =>
+        orderItems.create({
+          orderId: savedOrder.orderId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+          pricePerUnit: item.pricePerUnit,
+          attributes: item.attributes ?? {},
+        }),
+      );
+
+      await orderItems.save(items);
+      savedOrder.items = items;
+      return savedOrder;
     });
-
-    const savedOrder = await this.ordersRepo.save(order);
-
-    const items = data.items.map((i) =>
-      this.orderItemsRepo.create({
-        orderId: savedOrder.orderId,
-        variantId: i.variantId,
-        quantity: i.quantity,
-        pricePerUnit: i.pricePerUnit,
-        attributes: i.attributes ?? {},
-      }),
-    );
-
-    await this.orderItemsRepo.save(items);
-    savedOrder.items = items;
-
-    return savedOrder;
   }
 
   // ===============================
