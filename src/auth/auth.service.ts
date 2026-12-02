@@ -10,10 +10,9 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<any> {
-    const user = await this.usersService.findByEmail(email);
-    console.log(' user:', user);
-
+  /** login: email (có "@") hoặc tên đăng nhập, không phân biệt hoa thường. */
+  async validateUser(login: string, password: string): Promise<any> {
+    const user = await this.usersService.findByLogin(login);
     if (!user) return null;
 
     const isMatch = await bcrypt.compare(password, user.password_hash);

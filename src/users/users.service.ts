@@ -46,6 +46,9 @@ type AnyPrice = {
   endAt?: string | Date | null;
 };
 
+/** Chuỗi đăng nhập có "@" được hiểu là email, còn lại là tên đăng nhập. */
+export const isEmailLogin = (login: string) => login.includes('@');
+
 async function generateUniqueUsername(mgr: any, desiredRaw: string): Promise<string> {
   const desired = slugifyUsername(desiredRaw || 'user');
   let candidate = desired || 'user';
@@ -53,7 +56,10 @@ async function generateUniqueUsername(mgr: any, desiredRaw: string): Promise<str
   const repo = mgr.getRepository(User);
 
   while (true) {
-    const exists = await repo.exists({ where: { username: candidate } });
+    const exists = await repo
+      .createQueryBuilder('user')
+      .where('LOWER(user.username) = LOWER(:candidate)', { candidate })
+      .getExists();
     if (!exists) return candidate;
     n += 1;
     candidate = `${desired}-${n}`.slice(0, 50);
@@ -130,6 +136,19 @@ export class UsersService {
   }
 
   /* ================= Core ================= */
+
+  /** Tìm user để đăng nhập: có "@" → theo email, không thì theo username (không phân biệt hoa thường). */
+  async findByLogin(login: string): Promise<User | null> {
+    const value = login.trim().toLowerCase();
+    if (!value) return null;
+    const column = isEmailLogin(value) ? 'user.email' : 'user.username';
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.role', 'role')
+      .leftJoinAndSelect('role.permissions', 'permissions')
+      .where(`LOWER(${column}) = :value`, { value })
+      .getOne();
+  }
 
   async findByEmail(email: string): Promise<User | null> {
     return this.usersRepository.findOne({
@@ -601,8 +620,17 @@ export class UsersService {
       throw new BadRequestException('Vai trò không tồn tại');
     }
 
+    const username = String(dto.name ?? '').trim();
+    if (!username || isEmailLogin(username))
+      throw new BadRequestException('Tên đăng nhập không hợp lệ (không được chứa @)');
+    const taken = await this.usersRepository
+      .createQueryBuilder('user')
+      .where('LOWER(user.username) = LOWER(:username)', { username })
+      .getExists();
+    if (taken) throw new BadRequestException('Tên đăng nhập đã tồn tại');
+
     const user = this.usersRepository.create({
-      username: dto.name,
+      username,
       email: dto.email,
       password_hash: await bcrypt.hash(dto.password, 10),
       role: { id: role.id },

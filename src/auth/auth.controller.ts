@@ -18,7 +18,9 @@ export class AuthController {
   @Public()
   @Post('login')
   async login(@Body() body: LoginDto) {
-    const user = await this.authService.validateUser(body.email, body.password);
+    const login = (body.email ?? body.username ?? '').trim();
+    if (!login) throw new UnauthorizedException('Invalid username or password');
+    const user = await this.authService.validateUser(login, body.password);
     if (!user) {
       throw new UnauthorizedException('Invalid username or password');
     }
