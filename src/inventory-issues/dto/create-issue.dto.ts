@@ -7,6 +7,8 @@ import {
   ValidateNested,
   IsArray,
   ArrayNotEmpty,
+  IsIn,
+  IsUUID,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -18,6 +20,11 @@ export class IssueItemDto {
   @IsInt()
   @Min(1)
   quantity: number;
+
+  /** Lô platform (uuid); không có → platform tự chọn FEFO/FIFO. */
+  @IsOptional()
+  @IsUUID()
+  batchId?: string;
 }
 
 export class CreateIssueDto {
@@ -42,4 +49,8 @@ export class CreateIssueDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @IsOptional()
+  @IsIn(['ISSUE', 'DISPOSAL', 'SUPPLIER_RETURN'])
+  issueType?: 'ISSUE' | 'DISPOSAL' | 'SUPPLIER_RETURN';
 }

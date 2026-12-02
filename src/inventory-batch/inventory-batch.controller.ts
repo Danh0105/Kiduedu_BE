@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   ConflictException,
+  Query,
 } from '@nestjs/common';
 
 import { InventoryBatchService } from './inventory-batch.service';
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { WarehouseOpsService } from 'src/inventory-platform/warehouse-ops/warehouse-ops.service';
 
 @UseGuards(JwtAuthGuard, PermissionGuard)
 @Controller('inventory-batches')
@@ -24,6 +26,7 @@ export class InventoryBatchController {
   constructor(
     private readonly service: InventoryBatchService,
     private readonly platform: InventoryPlatformService,
+    private readonly warehouseOps: WarehouseOpsService,
   ) {}
 
   /** With INVENTORY_PROVIDER=platform, lots are created by receipts on the platform; legacy lots are read-only. */
@@ -48,6 +51,13 @@ export class InventoryBatchController {
   @Permissions('inventory.read')
   findAll() {
     return this.service.findAll();
+  }
+
+  /** Tìm lô theo số lô / tên sản phẩm (truy xuất). Khai báo trước ':id'. */
+  @Get('search')
+  @Permissions('inventory.read')
+  search(@Query('q') q: string) {
+    return this.warehouseOps.searchBatches(q);
   }
 
   @Get(':id')

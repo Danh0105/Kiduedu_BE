@@ -10,6 +10,14 @@ import { InventoryPlatformReconciliationService } from './inventory-platform-rec
 import { InventoryPlatformLink } from './entities/inventory-platform-link.entity';
 import { InventoryPlatformOp } from './entities/inventory-platform-op.entity';
 import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-order-allocation.entity';
+import { WarehouseOpsService } from './warehouse-ops/warehouse-ops.service';
+import {
+  BatchTraceController,
+  InventoryAdjustmentsController,
+  InventoryDocumentsController,
+  OrderTraceController,
+  StocktakesController,
+} from './warehouse-ops/warehouse-ops.controller';
 
 /** Integration with the standalone Inventory Platform (../inventory-management). See .ai/features/inventory-platform-integration. */
 @Global()
@@ -21,6 +29,13 @@ import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-
       InventoryPlatformOrderAllocation,
     ]),
   ],
+  controllers: [
+    InventoryDocumentsController,
+    InventoryAdjustmentsController,
+    StocktakesController,
+    BatchTraceController,
+    OrderTraceController,
+  ],
   providers: [
     InventoryPlatformConfig,
     InventoryPlatformClient,
@@ -29,7 +44,13 @@ import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-
     InventoryPlatformReadModelService,
     InventoryPlatformService,
     InventoryPlatformReconciliationService,
+    WarehouseOpsService,
   ],
-  exports: [InventoryPlatformConfig, InventoryPlatformService, InventoryPlatformLinksService],
+  exports: [
+    InventoryPlatformConfig,
+    InventoryPlatformService,
+    InventoryPlatformLinksService,
+    WarehouseOpsService,
+  ],
 })
 export class InventoryPlatformModule {}

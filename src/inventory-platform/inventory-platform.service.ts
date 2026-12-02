@@ -252,7 +252,14 @@ export class InventoryPlatformService implements OnModuleInit {
       supplierId?: number;
       note?: string;
       receiptCode?: string;
-      items: { variantId: number; quantity: number; unitCost: number }[];
+      items: {
+        variantId: number;
+        quantity: number;
+        unitCost: number;
+        batchNumber?: string;
+        manufacturedOn?: string;
+        expiresOn?: string;
+      }[];
     },
     idempotencyKey: string | undefined,
     actor: Actor,
@@ -311,11 +318,15 @@ export class InventoryPlatformService implements OnModuleInit {
           ...(supplierCode(dto.supplierId) ? { supplierCode: supplierCode(dto.supplierId) } : {}),
           externalRef: { type: 'kido_receipt', id: String(receipt.receiptId) },
           ...(dto.note ? { note: dto.note.slice(0, 2000) } : {}),
-          lines: saved.map((it) => ({
+          lines: saved.map((it, idx) => ({
             externalProductId: variantExternalId(Number(it.variantId)),
             quantity: qty(it.quantity),
             ...(money(it.unitCost) !== undefined ? { unitCost: money(it.unitCost) } : {}),
-            batch: { batchNumber: `RI-${it.itemId}` },
+            batch: {
+              batchNumber: items[idx].batchNumber?.trim() || `RI-${it.itemId}`,
+              ...(items[idx].manufacturedOn ? { manufacturedOn: items[idx].manufacturedOn } : {}),
+              ...(items[idx].expiresOn ? { expiresOn: items[idx].expiresOn } : {}),
+            },
           })),
         },
         context: {
@@ -341,20 +352,23 @@ export class InventoryPlatformService implements OnModuleInit {
 
   // ============================================================ issues (phiếu xuất)
   async createIssue(
-    dto: { warehouseId: number; note?: string; items: { variantId: number; quantity: number }[] },
+    dto: {
+      warehouseId: number;
+      note?: string;
+      issueType?: 'ISSUE' | 'DISPOSAL' | 'SUPPLIER_RETURN';
+      items: { variantId: number; quantity: number; batchId?: string }[];
+    },
     idempotencyKey: string | undefined,
     actor: Actor,
     generateCode: () => string,
   ) {
     const key = `kido-issue-${idempotencyKey ?? randomUUID()}`;
     const requestHash = payloadHash(dto);
-    const merged = new Map<number, number>();
-    for (const it of dto.items)
-      merged.set(it.variantId, (merged.get(it.variantId) ?? 0) + it.quantity);
-    const lines = [...merged.entries()].sort(([a], [b]) => a - b);
+    const issueType = dto.issueType ?? 'ISSUE';
+    const lines = mergeIssueLines(dto.items);
     const ctx = await this.lineContext(
       dto.warehouseId,
-      lines.map(([v]) => v),
+      lines.map((l) => l.variantId),
     );
     const replay = await this.replayIfExists(key, requestHash);
     if (replay)
@@ -371,8 +385,14 @@ export class InventoryPlatformService implements OnModuleInit {
           note: dto.note,
         }),
       );
-      for (const [variantId, quantity] of lines) {
-        await m.save(m.create(InventoryIssueItem, { issueId: issue.issueId, variantId, quantity }));
+      for (const l of lines) {
+        await m.save(
+          m.create(InventoryIssueItem, {
+            issueId: issue.issueId,
+            variantId: l.variantId,
+            quantity: l.quantity,
+          }),
+        );
       }
       const { op } = await this.ops.begin(m, {
         key,
@@ -381,19 +401,21 @@ export class InventoryPlatformService implements OnModuleInit {
         method: 'POST',
         path: '/v1/stock/exports',
         payload: {
-          type: 'ISSUE',
+          type: issueType,
           warehouseId: ctx.platformWarehouseId,
+          ...(issueType === 'DISPOSAL' ? { reasonCode: 'DISPOSAL' } : {}),
           externalRef: { type: 'kido_issue', id: String(issue.issueId) },
           ...(dto.note ? { note: dto.note.slice(0, 2000) } : {}),
-          lines: lines.map(([variantId, quantity]) => ({
-            externalProductId: variantExternalId(variantId),
-            quantity: qty(quantity),
+          lines: lines.map((l) => ({
+            externalProductId: variantExternalId(l.variantId),
+            quantity: qty(l.quantity),
+            ...(l.batchId ? { batchId: l.batchId } : {}),
           })),
         },
         context: {
           requestHash,
           actorId: actor.id ?? null,
-          stockKeys: lines.map(([variantId]) => ({ variantId, warehouseId: dto.warehouseId })),
+          stockKeys: lines.map((l) => ({ variantId: l.variantId, warehouseId: dto.warehouseId })),
           ...ctx.lineCtx,
         },
       });
@@ -543,6 +565,7 @@ export class InventoryPlatformService implements OnModuleInit {
       if (warehouseId == null) continue;
       out.push({
         batch_id: await this.links.slotId(r.batchId!, r.warehouseId),
+        platform_batch_id: r.batchId,
         batch_number: r.batch?.batchNumber ?? null,
         expires_on: r.batch?.expiresOn ?? null,
         unit_cost: costs.get(r.batchId!) ?? null,
@@ -1006,4 +1029,22 @@ export class InventoryPlatformService implements OnModuleInit {
   get readModelService() {
     return this.readModel;
   }
+}
+
+/** Gộp dòng xuất trùng (cùng biến thể + cùng lô), sắp theo biến thể để request hash ổn định. */
+export function mergeIssueLines(
+  items: { variantId: number; quantity: number; batchId?: string | null }[],
+): { variantId: number; quantity: number; batchId: string | null }[] {
+  const merged = new Map<string, { variantId: number; quantity: number; batchId: string | null }>();
+  for (const it of items) {
+    const batchId = it.batchId ? String(it.batchId).toLowerCase() : null;
+    const k = `${it.variantId}|${batchId ?? ''}`;
+    const row = merged.get(k) ?? { variantId: it.variantId, quantity: 0, batchId };
+    row.quantity += it.quantity;
+    merged.set(k, row);
+  }
+  return [...merged.values()].sort(
+    (a, b) =>
+      a.variantId - b.variantId || String(a.batchId ?? '').localeCompare(String(b.batchId ?? '')),
+  );
 }

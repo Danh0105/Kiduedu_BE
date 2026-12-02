@@ -7,12 +7,26 @@ import {
   Min,
   ValidateNested,
   ArrayMinSize,
+  Matches,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 export class ReceiptItemDto {
   @IsInt() @Min(1) variantId: number;
   @IsInt() @Min(1) quantity: number;
   @IsNumber() @Min(0) unitCost: number;
+  /** Số lô tuỳ chọn; trống → BE đặt RI-<id dòng>. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, { message: 'Số lô chỉ gồm chữ, số, . _ / -' })
+  batchNumber?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'NSX dạng YYYY-MM-DD' })
+  manufacturedOn?: string;
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'HSD dạng YYYY-MM-DD' })
+  expiresOn?: string;
 }
 
 export class CreateReceiptDto {
