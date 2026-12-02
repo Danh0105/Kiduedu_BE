@@ -421,7 +421,6 @@ export class OrdersService {
         pricePerUnit: item.pricePerUnit,
       })),
     }));
-    console.log(orders[0].items[0].variant);
 
     return {
       success: true,
