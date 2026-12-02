@@ -73,7 +73,7 @@ LOCK_CHANGED=0
 git diff --quiet "$OLD" "$NEW" -- package-lock.json package.json || LOCK_CHANGED=1
 
 # ------------------------------------------------------------------ 2) SQL chưa áp dụng (tính trên code mới)
-psql_db -q -c "SET ROLE $DB_OWNER_ROLE" -c "CREATE TABLE IF NOT EXISTS public.deploy_sql_history (
+psql_db -q -c "SET client_min_messages = warning" -c "SET ROLE $DB_OWNER_ROLE" -c "CREATE TABLE IF NOT EXISTS public.deploy_sql_history (
   filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now(), git_commit text)" >/dev/null
 APPLIED="$(psql_db -tAc 'SELECT filename FROM public.deploy_sql_history')"
 PENDING=()
@@ -85,12 +85,12 @@ done < <(git ls-tree --name-only "$NEW" scripts/sql/ | xargs -rn1 basename | gre
 if [[ ${#PENDING[@]} -gt 0 ]]; then
   log "SQL chưa áp dụng:"
   printf '   - %s\n' "${PENDING[@]}"
-  if [[ "$MIGRATE" == "ask" ]]; then
+  if [[ "$MIGRATE" == "ask" && $DRY_RUN -eq 0 ]]; then
     [[ -t 0 ]] || die "Có SQL mới: chạy lại với --migrate hoặc --no-migrate."
     read -r -p "Backup DB rồi chạy các file trên? [y/N] " ans
     [[ "$ans" =~ ^[Yy]$ ]] && MIGRATE="yes" || MIGRATE="no"
   fi
-  [[ "$MIGRATE" == "yes" ]] || warn "Bỏ qua SQL — code mới có thể lỗi nếu cần schema mới."
+  [[ "$MIGRATE" != "no" ]] || warn "Bỏ qua SQL — code mới có thể lỗi nếu cần schema mới."
 else
   log "Không có SQL mới"
 fi
