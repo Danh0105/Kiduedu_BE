@@ -98,13 +98,12 @@ export class SearchService {
   private baseImageJoin(): string {
     return `
       LEFT JOIN LATERAL (
-        SELECT 
-          pi.image_url,
-          pi.is_primary
-        FROM public.product_images pi
-        WHERE pi.product_id = p.product_id
-        ORDER BY pi.is_primary DESC, pi.image_id ASC
-        LIMIT 1
+        SELECT COALESCE(
+          p.image,
+          (SELECT im.url FROM public.images im
+            WHERE im.ref_table = 'products' AND im.ref_id = p.product_id AND im.status = 'USE'
+            ORDER BY im.id ASC LIMIT 1)
+        ) AS image_url
       ) AS img ON TRUE
     `;
   }

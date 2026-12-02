@@ -2,9 +2,10 @@ import type { Relation } from 'typeorm';
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { Order } from './order.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('order_items')
-export class OrderItem {
+export class OrderItem extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'order_item_id' })
   orderItemId: number;
 

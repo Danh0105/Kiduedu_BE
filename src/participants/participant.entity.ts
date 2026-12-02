@@ -1,7 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('participants')
-export class Participant {
+export class Participant extends AuditEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -34,9 +35,6 @@ export class Participant {
 
   @Column({ nullable: true })
   avatar: string;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
 
   @Column({ length: 100, nullable: true })
   department: string;

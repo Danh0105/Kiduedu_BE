@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { AttributeDataType } from 'src/products/entities/attribute.entity';
 
-/** Định nghĩa thuộc tính áp cho danh mục của sản phẩm (category_attributes ⋈ attributes ⋈ attribute_options). */
+/** Định nghĩa thuộc tính dùng chung (attributes ⋈ attribute_options), kèm vai trò trong danh mục nếu có (category_attributes). */
 export interface AttrDef {
   attributeId: number;
   code: string;
@@ -60,7 +60,7 @@ function findDef(defs: AttrDef[], input: AttrInput): AttrDef {
         : undefined;
   if (!def) {
     throw bad(
-      `Thuộc tính ${input.code ?? input.attributeId ?? '?'} không thuộc danh mục của sản phẩm`,
+      `Thuộc tính ${input.code ?? input.attributeId ?? '?'} không tồn tại hoặc đã ngừng dùng`,
     );
   }
   return def;

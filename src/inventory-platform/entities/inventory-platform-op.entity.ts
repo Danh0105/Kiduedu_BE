@@ -1,10 +1,5 @@
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  PrimaryGeneratedColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 export type PlatformOpStatus = 'PENDING' | 'POSTED' | 'REJECTED' | 'NEEDS_ATTENTION';
 export type PlatformOpKind =
@@ -18,7 +13,7 @@ export type PlatformOpKind =
   | 'opening';
 
 @Entity('inventory_platform_ops')
-export class InventoryPlatformOp {
+export class InventoryPlatformOp extends AuditEntity {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
 
@@ -63,10 +58,4 @@ export class InventoryPlatformOp {
 
   @Column({ type: 'jsonb', nullable: true })
   result: Record<string, unknown> | null;
-
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
-  createdAt: Date;
-
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
-  updatedAt: Date;
 }

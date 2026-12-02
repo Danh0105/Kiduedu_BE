@@ -3,9 +3,10 @@ import type { Relation } from 'typeorm';
 import { Entity, Column, ManyToOne, JoinColumn, PrimaryColumn } from 'typeorm';
 import { User } from './user.entity';
 import { Permission } from '../../permission/entities/permission.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('user_permissions')
-export class UserPermission {
+export class UserPermission extends AuditEntity {
   @PrimaryColumn({ name: 'user_id' })
   userId: number;
 

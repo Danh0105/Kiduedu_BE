@@ -3,7 +3,6 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
-  CreateDateColumn,
   OneToMany,
   OneToOne,
   JoinColumn,
@@ -20,6 +19,7 @@ import { Role } from '../../role/entities/role.entity';
 import { Permission } from '../../permission/entities/permission.entity';
 import { UserPermission } from './user-permission.entity';
 import { Product } from 'src/products/entities/product.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 export enum CustomerType {
   INDIVIDUAL = 'individual',
@@ -27,7 +27,7 @@ export enum CustomerType {
 }
 
 @Entity('users')
-export class User {
+export class User extends AuditEntity {
   @PrimaryGeneratedColumn()
   user_id: number;
 
@@ -76,9 +76,6 @@ export class User {
   })
   verifyToken?: string;
 
-  @CreateDateColumn()
-  created_at: Date;
-
   /* ================= RELATIONS (KHÔNG BẮT BUỘC KHI TẠO) ================= */
 
   @OneToMany(() => Order, (order) => order.user)
@@ -108,6 +105,6 @@ export class User {
   @OneToMany(() => UserPermission, (up) => up.user, { eager: true })
   permissionOverrides: Relation<UserPermission[]>;
 
-  @OneToMany(() => Product, (product) => product.createdBy)
+  @OneToMany(() => Product, (product) => product.creator)
   products: Relation<Product[]>;
 }

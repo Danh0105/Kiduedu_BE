@@ -24,7 +24,7 @@ import { Permission } from '../permission/entities/permission.entity';
 import { Policy } from '../policy/policy.entity';
 import { PaymentPolicy } from '../policyservice/entities/payment-policy.entity';
 import { Prize } from '../prizes/prize.entity';
-import { ProductImage } from '../product-image/product-image.entity';
+import { Image } from '../images/image.entity';
 import { ProductVariant } from '../product-variant/entities/product-variant.entity';
 import { ProductVariantPrice } from '../product-variant-price/entities/product-variant-price.entity';
 import { Attribute } from '../products/entities/attribute.entity';
@@ -77,7 +77,7 @@ export const DATABASE_ENTITIES = [
   Policy,
   PaymentPolicy,
   Prize,
-  ProductImage,
+  Image,
   ProductVariant,
   ProductVariantPrice,
   Attribute,

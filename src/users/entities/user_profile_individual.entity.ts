@@ -1,9 +1,10 @@
 import type { Relation } from 'typeorm';
 import { Entity, PrimaryColumn, Column, OneToOne, JoinColumn } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('user_profile_individual')
-export class UserProfileIndividual {
+export class UserProfileIndividual extends AuditEntity {
   @PrimaryColumn()
   user_id: number;
 

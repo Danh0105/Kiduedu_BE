@@ -93,8 +93,6 @@ export class ProductController {
         isPrimary: index === primaryIndex,
       }));
 
-    const variantFiles = files.filter((f) => f.fieldname.startsWith('variantImage_'));
-
     /* ===============================
         3) GỌI SERVICE
     =============================== */
@@ -104,7 +102,6 @@ export class ProductController {
         variants,
       },
       productImages,
-      variantFiles,
       req,
     );
   }

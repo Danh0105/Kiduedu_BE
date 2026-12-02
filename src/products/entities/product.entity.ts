@@ -1,23 +1,22 @@
 import type { Relation } from 'typeorm';
 import {
   Column,
-  CreateDateColumn,
   Entity,
   JoinColumn,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
   RelationId,
-  UpdateDateColumn,
 } from 'typeorm';
 import { Category } from '../../categories/entities/category.entity';
-import { ProductImage } from './product-image.entity';
+import type { ImageView } from 'src/images/images';
 import { ProductVariant } from './product-variant.entity';
 import { User } from 'src/users/entities/user.entity';
 import { PromotionApplicability } from 'src/promotions/entities/promotion-applicability.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity({ name: 'products' })
-export class Product {
+export class Product extends AuditEntity {
   @Column({ type: 'varchar', length: 255, nullable: true, unique: true })
   slug: string;
 
@@ -80,35 +79,21 @@ export class Product {
   @Column({ name: 'category_id', type: 'int', nullable: true })
   categoryId?: number | null;
 
-  /** 🖼️ Ảnh sản phẩm (1-N) */
-  @OneToMany(() => ProductImage, (img) => img.product, {
-    cascade: true,
-    onDelete: 'CASCADE',
-  })
-  images: Relation<ProductImage[]>;
+  /** 🖼️ Ảnh đại diện (thumbnail cho thẻ sản phẩm, đơn hàng, tìm kiếm). Bộ ảnh đầy đủ ở bảng images. */
+  @Column({ name: 'image', type: 'text', nullable: true })
+  image: string | null;
+
+  /** 🖼️ Ảnh sản phẩm: bảng images (ref_id = product_id), service tự gắn. Không phải cột DB. */
+  images?: ImageView[];
 
   /** 📦 Biến thể (nếu còn dùng: chỉ chứa thông tin thương mại như SKU/giá/tồn kho) */
   @OneToMany(() => ProductVariant, (v) => v.product, { cascade: true })
   variants?: Relation<ProductVariant[] | null>;
 
-  /** 🕒 Ngày tạo & cập nhật */
-  @CreateDateColumn({
-    name: 'created_at',
-    type: 'timestamp without time zone',
-    default: () => 'NOW()',
-  })
-  createdAt: Date;
-
-  @UpdateDateColumn({
-    name: 'updated_at',
-    type: 'timestamp without time zone',
-    default: () => 'NOW()',
-  })
-  updatedAt: Date;
-
+  /** Người tạo (dùng chung cột created_by với AuditEntity.createdBy). */
   @ManyToOne(() => User, (user) => user.products)
   @JoinColumn({ name: 'created_by' })
-  createdBy: Relation<User>;
+  creator?: Relation<User>;
 
   @OneToMany(() => PromotionApplicability, (pa) => pa.product)
   promotionApplicabilities: Relation<PromotionApplicability[]>;

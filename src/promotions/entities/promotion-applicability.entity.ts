@@ -3,9 +3,10 @@ import { Entity, PrimaryGeneratedColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { Promotion } from './promotion.entity';
 import { Product } from '../../products/entities/product.entity';
 import { Category } from '../../categories/entities/category.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('promotion_applicability')
-export class PromotionApplicability {
+export class PromotionApplicability extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'applicability_id' })
   id: number;
 

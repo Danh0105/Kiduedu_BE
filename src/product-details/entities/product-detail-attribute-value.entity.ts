@@ -3,6 +3,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } 
 import { Attribute } from 'src/products/entities/attribute.entity';
 import { AttributeOption } from 'src/products/entities/attribute-option.entity';
 import { ProductDetail } from './product-detail.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 /**
  * EAV: giá trị của một thuộc tính cho một product detail.
@@ -12,7 +13,7 @@ import { ProductDetail } from './product-detail.entity';
 @Index(['productDetailId'])
 @Index(['attributeId', 'optionId'])
 @Index(['attributeId', 'valueNumber'])
-export class ProductDetailAttributeValue {
+export class ProductDetailAttributeValue extends AuditEntity {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
 

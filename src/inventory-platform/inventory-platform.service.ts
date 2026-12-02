@@ -447,7 +447,7 @@ export class InventoryPlatformService implements OnModuleInit {
           fromWarehouse: dto.fromWarehouse,
           toWarehouse: dto.toWarehouse,
           transferDate: new Date(),
-          createdById: (actor.id as number) ?? null,
+          createdBy: (actor.id as number) ?? null,
           status: 'IN_TRANSIT',
           note: dto.note,
         } as Partial<InventoryTransfer>),

@@ -2,9 +2,10 @@ import type { Relation } from 'typeorm';
 // address.entity.ts
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { User } from './user.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('addresses')
-export class Address {
+export class Address extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'address_id' })
   addressId: number;
 

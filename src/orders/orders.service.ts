@@ -312,11 +312,11 @@ export class OrdersService {
         'oi.pricePerUnit',
 
         'v.productDetailId',
-        'v.imageUrl',
         'v.name',
 
         'pr.productId',
         'pr.productName',
+        'pr.image',
 
         'sa.full_name',
         'sa.phone_number',
@@ -416,7 +416,7 @@ export class OrdersService {
         productId: item.variant?.product?.productId,
         productName: item.variant?.product?.productName,
         variantName: item.variant?.name,
-        imageUrl: item.variant?.imageUrl,
+        imageUrl: item.variant?.product?.image ?? null, // ảnh đại diện sản phẩm
         quantity: item.quantity,
         pricePerUnit: item.pricePerUnit,
       })),

@@ -1,8 +1,9 @@
 // admin-activity-log.entity.ts
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('admin_activity_logs')
-export class AdminActivityLog {
+export class AdminActivityLog extends AuditEntity {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id: number;
 
@@ -26,7 +27,4 @@ export class AdminActivityLog {
 
   @Column({ name: 'user_agent', type: 'text', nullable: true })
   userAgent?: string;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
 }

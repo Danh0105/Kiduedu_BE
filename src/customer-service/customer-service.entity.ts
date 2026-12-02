@@ -1,13 +1,8 @@
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('customer_services')
-export class CustomerServiceEntity {
+export class CustomerServiceEntity extends AuditEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -19,10 +14,4 @@ export class CustomerServiceEntity {
 
   @Column({ unique: true })
   slug: string;
-
-  @CreateDateColumn()
-  createdAt: Date;
-
-  @UpdateDateColumn()
-  updatedAt: Date;
 }

@@ -2,10 +2,11 @@ import type { Relation } from 'typeorm';
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
 import { Category } from '../../categories/entities/category.entity';
 import { Attribute } from './attribute.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 /** Thuộc tính nào áp cho danh mục nào, và vai trò của nó trong sản phẩm thuộc danh mục đó. */
 @Entity('category_attributes')
-export class CategoryAttribute {
+export class CategoryAttribute extends AuditEntity {
   @PrimaryColumn({ name: 'category_id' })
   category_id: number;
 

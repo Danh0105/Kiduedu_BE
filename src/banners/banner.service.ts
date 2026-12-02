@@ -20,7 +20,7 @@ export class BannerService {
 
   findAll() {
     return this.repo.find({
-      order: { created_at: 'DESC' },
+      order: { createdAt: 'DESC' },
     });
   }
 

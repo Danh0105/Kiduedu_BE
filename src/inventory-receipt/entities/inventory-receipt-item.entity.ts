@@ -2,10 +2,11 @@ import type { Relation } from 'typeorm';
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-receipt.entity';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 // import { ProductVariant } from '...'; // nếu sau này có entity cho variant
 
 @Entity('inventory_receipt_items')
-export class InventoryReceiptItem {
+export class InventoryReceiptItem extends AuditEntity {
   @PrimaryGeneratedColumn({
     type: 'bigint',
     name: 'item_id',
@@ -41,12 +42,6 @@ export class InventoryReceiptItem {
     scale: 2,
   })
   lineTotal: number;
-
-  @Column('timestamptz', {
-    name: 'created_at',
-    default: () => 'CURRENT_TIMESTAMP',
-  })
-  createdAt: Date;
 
   // ------------ Relations (tuỳ chọn, nếu muốn dùng) ------------
   @ManyToOne(() => InventoryReceipt, (r) => r.items, { onDelete: 'CASCADE' })

@@ -1,13 +1,8 @@
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('banners')
-export class Banner {
+export class Banner extends AuditEntity {
   @Column({ type: 'text', nullable: true })
   content: string;
 
@@ -21,10 +16,4 @@ export class Banner {
 
   @Column({ default: true, name: 'is_active' })
   isActive: boolean;
-
-  @CreateDateColumn()
-  created_at: Date;
-
-  @UpdateDateColumn()
-  updated_at: Date;
 }

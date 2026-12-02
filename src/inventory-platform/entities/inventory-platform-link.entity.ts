@@ -1,9 +1,10 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 export type PlatformLinkKind = 'warehouse' | 'variant' | 'batch' | 'slot';
 
 @Entity('inventory_platform_links')
-export class InventoryPlatformLink {
+export class InventoryPlatformLink extends AuditEntity {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
 
@@ -21,7 +22,4 @@ export class InventoryPlatformLink {
 
   @Column({ type: 'jsonb', default: () => `'{}'::jsonb` })
   meta: Record<string, unknown>;
-
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
-  createdAt: Date;
 }

@@ -2,12 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, DeepPartial, EntityManager, Raw, Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
-import { ProductImage } from '../product-image/product-image.entity';
+import { addImages, deleteImages, loadImages } from '../images/images';
 import { ProductDetail } from '../product-details/entities/product-detail.entity';
 import { ProductDetailsService } from '../product-details/product-details.service';
 import { AuthUser, actorId, assertOwnerOrAdmin } from '../common/auth/ownership';
 import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
+
+/** ref_table của ảnh sản phẩm trong bảng images. */
+const PRODUCT_IMAGE_TABLE = 'products';
 
 const ProductStatus = {
   New: 1,
@@ -49,11 +52,23 @@ export class ProductService {
       throw new BadRequestException('Invalid pagination');
     return { page, limit };
   }
+  /** Gắn ảnh (bảng images, ref_id = product_id) vào sản phẩm; ảnh đầu = ảnh chính. */
+  private async attachImages(products: Product[]) {
+    const map = await loadImages(
+      this.ds.manager,
+      PRODUCT_IMAGE_TABLE,
+      products.map((p) => p.productId),
+    );
+    for (const p of products) {
+      const list = map.get(p.productId) ?? [];
+      const avatar = p.image ?? list[0]?.imageUrl;
+      p.images = list.map((img) => ({ ...img, isPrimary: img.imageUrl === avatar }));
+    }
+  }
   private async list(page = 1, limit = 20, filters: ProductFilters = {}, publicOnly = false) {
     ({ page, limit } = this.pagination(page, limit));
     const qb = this.repo
       .createQueryBuilder('p')
-      .leftJoinAndSelect('p.images', 'image')
       .leftJoinAndSelect('p.category', 'category')
       .leftJoinAndSelect('p.variants', 'variant', 'variant.deletedAt IS NULL')
       .leftJoinAndSelect('variant.prices', 'prices')
@@ -128,6 +143,7 @@ export class ProductService {
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+    await this.attachImages(items);
     return {
       items,
       total,
@@ -153,7 +169,6 @@ export class ProductService {
     const product = await this.repo.findOne({
       where: { productId: id },
       relations: {
-        images: true,
         category: true,
         variants: {
           prices: true,
@@ -164,6 +179,7 @@ export class ProductService {
       },
     });
     if (!product) throw new NotFoundException('Product not found');
+    await this.attachImages([product]);
     return this.details.decorateProduct(product);
   }
   async findBySlug(slug: string) {
@@ -215,7 +231,6 @@ export class ProductService {
   async create(
     body: Record<string, any>,
     images: { file: Express.Multer.File; isPrimary: boolean }[] = [],
-    variantFiles: Express.Multer.File[] = [],
     req?: { user?: AuthUser },
   ) {
     const user = req?.user ?? null;
@@ -223,24 +238,21 @@ export class ProductService {
     if (!fields.productName?.trim()) throw new BadRequestException('productName is required');
     fields.slug ??= slugify(fields.productName, { lower: true, strict: true, locale: 'vi' });
     const creator = actorId(user);
-    if (creator) fields.createdBy = { user_id: creator };
+    if (creator) Object.assign(fields, { createdBy: creator, updatedBy: creator });
     let touched: number[] = [];
     const created = await this.ds.transaction(async (manager) => {
       const product = await manager.save(manager.create(Product, fields));
-      for (const [sortOrder, image] of images.entries())
-        await manager.save(
-          manager.create(ProductImage, {
-            productId: product.productId,
-            imageUrl: await this.fileUrl(image.file),
-            isPrimary: image.isPrimary,
-            sortOrder,
-          }),
-        );
+      const urls: string[] = [];
+      for (const image of images) urls.push(await this.fileUrl(image.file));
+      await addImages(manager, PRODUCT_IMAGE_TABLE, product.productId, urls, creator);
+      // Ảnh đại diện: ảnh được chọn, không thì ảnh đầu.
+      const avatar = urls[images.findIndex((i) => i.isPrimary)] ?? urls[0];
+      if (avatar)
+        await manager.update(Product, { productId: product.productId }, { image: avatar });
       touched = await this.details.saveDetails(
         manager,
         product,
         body.variants ?? body.details ?? [],
-        variantFiles,
         user,
       );
       return product.productId;
@@ -266,102 +278,112 @@ export class ProductService {
       assertOwnerOrAdmin(user, owner?.created_by, 'sản phẩm này');
       manager.merge(Product, product, this.productFields(body, product.status));
       await manager.save(product);
-      const newImageFiles = files.filter((file) => file.fieldname === 'newImages');
-      if (body.imageManifest !== undefined) {
-        if (!Array.isArray(body.imageManifest))
-          throw new BadRequestException('imageManifest must be an array');
-
-        const currentImages = await manager.find(ProductImage, { where: { productId: id } });
-        const currentImagesById = new Map(currentImages.map((image) => [image.imageId, image]));
-        const usedImageIds = new Set<number>();
-        const usedNewImageIndexes = new Set<number>();
-
-        const manifest = body.imageManifest.map((input: any) => {
-          if (!input || typeof input !== 'object')
-            throw new BadRequestException('Invalid image metadata');
-
-          if (input.imageId !== undefined && input.imageId !== null) {
-            const imageId = Number(input.imageId);
-            const image = currentImagesById.get(imageId);
-            if (!Number.isInteger(imageId) || !image || usedImageIds.has(imageId))
-              throw new BadRequestException('Image does not belong to this product');
-            usedImageIds.add(imageId);
-            return { input, image };
-          }
-
-          const newImageIndex = input.newImageIndex;
-          if (
-            !Number.isInteger(newImageIndex) ||
-            newImageIndex < 0 ||
-            newImageIndex >= newImageFiles.length ||
-            usedNewImageIndexes.has(newImageIndex)
-          )
-            throw new BadRequestException('Invalid new image metadata');
-          usedNewImageIndexes.add(newImageIndex);
-          return { input, file: newImageFiles[newImageIndex] };
-        });
-
-        if (usedNewImageIndexes.size !== newImageFiles.length)
-          throw new BadRequestException('Each uploaded image needs a manifest entry');
-
-        const removedImages = currentImages.filter((image) => !usedImageIds.has(image.imageId));
-        if (removedImages.length > 0) await manager.remove(removedImages);
-
-        const requestedPrimaryIndex = manifest.findIndex(({ input }) => input.isPrimary === true);
-        const primaryIndex =
-          requestedPrimaryIndex >= 0 ? requestedPrimaryIndex : manifest.length ? 0 : -1;
-
-        for (const [sortOrder, item] of manifest.entries()) {
-          const image = item.image
-            ? item.image
-            : manager.create(ProductImage, {
-                productId: id,
-                imageUrl: await this.fileUrl(item.file!),
-              });
-          image.altText = item.input.altText == null ? image.altText : String(item.input.altText);
-          image.isPrimary = sortOrder === primaryIndex;
-          image.sortOrder = sortOrder;
-          await manager.save(image);
-        }
-      } else {
-        if (body.images !== undefined) {
-          if (!Array.isArray(body.images)) throw new BadRequestException('images must be an array');
-          for (const input of body.images) {
-            const image = await manager.findOne(ProductImage, {
-              where: { imageId: Number(input?.imageId), productId: id },
-            });
-            if (!image) throw new BadRequestException('Image does not belong to this product');
-            if (input.isPrimary !== undefined) image.isPrimary = input.isPrimary === true;
-            if (input.altText !== undefined) image.altText = String(input.altText);
-            if (input.sortOrder !== undefined) {
-              const order = Number(input.sortOrder);
-              if (!Number.isInteger(order) || order < 0)
-                throw new BadRequestException('Invalid image sort order');
-              image.sortOrder = order;
-            }
-            await manager.save(image);
-          }
-        }
-        const currentImageCount = newImageFiles.length
-          ? await manager.count(ProductImage, { where: { productId: id } })
-          : 0;
-        for (const [index, file] of newImageFiles.entries())
-          await manager.save(
-            manager.create(ProductImage, {
-              productId: id,
-              imageUrl: await this.fileUrl(file),
-              isPrimary: currentImageCount === 0 && index === 0,
-              sortOrder: currentImageCount + index,
-            }),
-          );
-      }
+      await this.updateImages(manager, product, body, files, actorId(user));
       const detailInputs = body.variants ?? body.details;
       if (detailInputs)
-        touched = await this.details.saveDetails(manager, product, detailInputs, files, user);
+        touched = await this.details.saveDetails(manager, product, detailInputs, user);
     });
     await this.details.syncPlatform(touched);
     return this.findOne(id);
   }
+  /**
+   * Cập nhật ảnh sản phẩm (bảng images, ref_table = 'products'). Ảnh đại diện ở cột products.image.
+   * - imageManifest: danh sách ảnh giữ lại ({ imageId }) + ảnh mới ({ newImageIndex }); ảnh cũ không có trong
+   *   manifest bị xoá mềm (status = DELETE). isPrimary chọn ảnh đại diện (mặc định giữ ảnh cũ / ảnh đầu).
+   * - images (FE cũ): isPrimary chọn ảnh đại diện; newImages thêm vào cuối.
+   * Thứ tự hiển thị theo id (ảnh mới ở cuối); không còn sắp xếp lại thứ tự.
+   */
+  private async updateImages(
+    manager: EntityManager,
+    product: Product,
+    body: Record<string, any>,
+    files: Express.Multer.File[],
+    actor: number | null,
+  ) {
+    const id = product.productId;
+    const newImageFiles = files.filter((file) => file.fieldname === 'newImages');
+    if (body.imageManifest === undefined && body.images === undefined && !newImageFiles.length)
+      return;
+    const current = (await loadImages(manager, PRODUCT_IMAGE_TABLE, [id])).get(id) ?? [];
+    const byId = new Map(current.map((image) => [image.id, image]));
+    let avatar: string | null | undefined; // undefined = không đổi
+    let finalUrls: string[];
+
+    if (body.imageManifest !== undefined) {
+      if (!Array.isArray(body.imageManifest))
+        throw new BadRequestException('imageManifest must be an array');
+      const usedImageIds = new Set<number>();
+      const usedNewImageIndexes = new Set<number>();
+      const manifest = body.imageManifest.map((input: any) => {
+        if (!input || typeof input !== 'object')
+          throw new BadRequestException('Invalid image metadata');
+        if (input.imageId !== undefined && input.imageId !== null) {
+          const imageId = Number(input.imageId);
+          const image = byId.get(imageId);
+          if (!Number.isInteger(imageId) || !image || usedImageIds.has(imageId))
+            throw new BadRequestException('Image does not belong to this product');
+          usedImageIds.add(imageId);
+          return { input, image };
+        }
+        const newImageIndex = input.newImageIndex;
+        if (
+          !Number.isInteger(newImageIndex) ||
+          newImageIndex < 0 ||
+          newImageIndex >= newImageFiles.length ||
+          usedNewImageIndexes.has(newImageIndex)
+        )
+          throw new BadRequestException('Invalid new image metadata');
+        usedNewImageIndexes.add(newImageIndex);
+        return { input, file: newImageFiles[newImageIndex] as Express.Multer.File };
+      });
+      if (usedNewImageIndexes.size !== newImageFiles.length)
+        throw new BadRequestException('Each uploaded image needs a manifest entry');
+
+      await deleteImages(
+        manager,
+        PRODUCT_IMAGE_TABLE,
+        id,
+        actor,
+        current.filter((image) => !usedImageIds.has(image.id)).map((image) => image.id),
+      );
+      const entries: { url: string; primary: boolean }[] = [];
+      for (const item of manifest)
+        entries.push({
+          url: item.image ? item.image.imageUrl : await this.fileUrl(item.file),
+          primary: item.input.isPrimary === true,
+        });
+      await addImages(
+        manager,
+        PRODUCT_IMAGE_TABLE,
+        id,
+        manifest.flatMap((item, i) => (item.image ? [] : [entries[i].url])),
+        actor,
+      );
+      finalUrls = entries.map((e) => e.url);
+      avatar = entries.find((e) => e.primary)?.url;
+    } else {
+      if (body.images !== undefined) {
+        if (!Array.isArray(body.images)) throw new BadRequestException('images must be an array');
+        for (const input of body.images) {
+          const image = byId.get(Number(input?.imageId));
+          if (!image) throw new BadRequestException('Image does not belong to this product');
+          if (input.isPrimary === true) avatar = image.imageUrl;
+        }
+      }
+      const urls: string[] = [];
+      for (const file of newImageFiles) urls.push(await this.fileUrl(file));
+      await addImages(manager, PRODUCT_IMAGE_TABLE, id, urls, actor);
+      finalUrls = [...current.map((image) => image.imageUrl), ...urls];
+    }
+    // Ảnh đại diện cũ bị xoá hoặc chưa có → lấy ảnh đầu còn lại.
+    if (avatar === undefined && !(product.image && finalUrls.includes(product.image)))
+      avatar = finalUrls[0] ?? null;
+    if (avatar !== undefined && avatar !== product.image) {
+      await manager.update(Product, { productId: id }, { image: avatar, updatedBy: actor });
+      product.image = avatar;
+    }
+  }
+
   /**
    * Chỉ admin hoặc người tạo. Sản phẩm có SKU đã phát sinh đơn/kho → ẩn sản phẩm (bỏ cờ Visible)
    * và xoá mềm các SKU; chưa phát sinh → xoá cứng.
@@ -378,6 +400,7 @@ export class ProductService {
       let used = false;
       for (const d of details) if (await this.details.isUsed(m, d.productDetailId)) used = true;
       if (!used) {
+        await deleteImages(m, PRODUCT_IMAGE_TABLE, id, actorId(req?.user));
         await m.delete(Product, { productId: id });
         return { mode: 'hard' as const };
       }
@@ -400,12 +423,6 @@ export class ProductService {
     ]);
     const now = new Date();
     const toCard = (product: Product) => {
-      const images = [...product.images].sort(
-        (a, b) =>
-          Number(b.isPrimary) - Number(a.isPrimary) ||
-          a.sortOrder - b.sortOrder ||
-          a.imageId - b.imageId,
-      );
       const prices = (product.variants ?? [])
         .flatMap((variant) => variant.prices ?? [])
         .filter((price) => price.startAt <= now && (!price.endAt || price.endAt > now));
@@ -421,7 +438,7 @@ export class ProductService {
         productName: product.productName,
         slug: product.slug,
         status: product.status,
-        imageUrl: images[0]?.imageUrl ?? null,
+        imageUrl: product.image ?? product.images?.[0]?.imageUrl ?? null,
         basePrice: Number.isFinite(base) ? base : null,
         finalPrice: Number.isFinite(final) ? final : null,
       };

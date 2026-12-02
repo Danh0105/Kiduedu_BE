@@ -1,11 +1,12 @@
 import type { Relation } from 'typeorm';
 import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { Attribute } from './attribute.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 /** Giá trị chọn sẵn của thuộc tính SELECT/MULTI_SELECT (vd: Màu sắc → Đỏ, Xanh). */
 @Entity('attribute_options')
 @Index('uq_attribute_options_value', ['attributeId', 'value'], { unique: true })
-export class AttributeOption {
+export class AttributeOption extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'option_id' })
   optionId: number;
 

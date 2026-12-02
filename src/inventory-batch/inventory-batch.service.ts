@@ -24,7 +24,7 @@ export class InventoryBatchService {
 
   findAll() {
     return this.repo.find({
-      order: { created_at: 'DESC' },
+      order: { createdAt: 'DESC' },
     });
   }
 
@@ -56,7 +56,7 @@ export class InventoryBatchService {
         variant_id: variantId,
       },
       order: {
-        created_at: 'ASC', // FIFO
+        createdAt: 'ASC', // FIFO
       },
     });
   }

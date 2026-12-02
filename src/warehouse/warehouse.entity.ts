@@ -1,7 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('warehouses')
-export class Warehouse {
+export class Warehouse extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'warehouse_id' })
   warehouseId: number;
 
@@ -13,7 +14,4 @@ export class Warehouse {
 
   @Column({ type: 'text', nullable: true, name: 'address' })
   address: string;
-
-  @CreateDateColumn()
-  created_at: Date;
 }

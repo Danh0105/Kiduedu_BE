@@ -15,9 +15,9 @@ import {
 import { ProductDetailPrice } from './entities/product-detail-price.entity';
 import { ProductDetailAttributeValue } from './entities/product-detail-attribute-value.entity';
 import { CategoryAttribute } from 'src/products/entities/category-attribute.entity';
+import { Attribute } from 'src/products/entities/attribute.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { ProductUnit } from 'src/product-units/product-unit.entity';
-import { UploadService } from 'src/upload/upload.service';
 import { InventoryPlatformConfig } from 'src/inventory-platform/inventory-platform.config';
 import { InventoryPlatformLinksService } from 'src/inventory-platform/inventory-platform-links.service';
 import { AuthUser, actorId, assertOwnerOrAdmin } from 'src/common/auth/ownership';
@@ -40,11 +40,9 @@ export interface DetailInput {
   variantId?: number | string;
   name?: string;
   variantName?: string;
-  sku?: string | null;
   barcode?: string | null;
   status?: number | string;
   specs?: unknown;
-  imageUrl?: string | null;
   unitId?: number | string | null;
   trackingType?: string;
   allocationStrategy?: string;
@@ -69,37 +67,49 @@ export class ProductDetailsService {
   constructor(
     @InjectRepository(ProductDetail) private readonly details: Repository<ProductDetail>,
     private readonly ds: DataSource,
-    private readonly uploads: UploadService,
     private readonly platformCfg: InventoryPlatformConfig,
     private readonly platformLinks: InventoryPlatformLinksService,
   ) {}
 
   // ================================================================ definitions
-  /** Thuộc tính áp cho danh mục (đang dùng), kèm option. */
+  /**
+   * Thuộc tính dùng chung toàn hệ thống: mọi product detail dùng được mọi thuộc tính đang hoạt động
+   * (vd "Chất liệu" khai báo một lần, áo thun đỏ và áo thun trắng cùng dùng).
+   * category_attributes chỉ bổ sung vai trò trong danh mục: trục biến thể / bắt buộc / lọc / thứ tự / nhóm.
+   */
   async loadDefs(m: EntityManager, categoryId: number | null | undefined): Promise<AttrDef[]> {
-    if (!categoryId) return [];
-    const rows = await m.find(CategoryAttribute, {
-      where: { category_id: categoryId },
-      relations: { attribute: { options: true } },
-      order: { sortOrder: 'ASC', attribute_id: 'ASC' },
-    });
-    return rows
-      .filter((r) => r.attribute && r.attribute.status === 1)
-      .map((r) => ({
-        attributeId: r.attribute_id,
-        code: r.attribute.code,
-        name: r.attribute.name,
-        dataType: r.attribute.dataType,
-        unit: r.attribute.unit,
-        isVariantAxis: r.isVariantAxis,
-        isRequired: r.isRequired,
-        isFilterable: r.isFilterable,
-        sortOrder: r.sortOrder,
-        groupName: r.groupName,
-        options: (r.attribute.options ?? [])
-          .sort((a, b) => a.sortOrder - b.sortOrder || a.optionId - b.optionId)
-          .map((o) => ({ optionId: o.optionId, value: o.value, label: o.label, status: o.status })),
-      }));
+    const [attrs, roles] = await Promise.all([
+      m.find(Attribute, { where: { status: 1 }, relations: { options: true } }),
+      categoryId
+        ? m.find(CategoryAttribute, { where: { category_id: categoryId } })
+        : Promise.resolve([] as CategoryAttribute[]),
+    ]);
+    const roleOf = new Map(roles.map((r) => [r.attribute_id, r]));
+    return attrs
+      .map((a) => {
+        const r = roleOf.get(a.attributeId);
+        return {
+          attributeId: a.attributeId,
+          code: a.code,
+          name: a.name,
+          dataType: a.dataType,
+          unit: a.unit,
+          isVariantAxis: r?.isVariantAxis ?? false,
+          isRequired: r?.isRequired ?? false,
+          isFilterable: r?.isFilterable ?? false,
+          sortOrder: r?.sortOrder ?? 1000,
+          groupName: r?.groupName ?? null,
+          options: (a.options ?? [])
+            .sort((x, y) => x.sortOrder - y.sortOrder || x.optionId - y.optionId)
+            .map((o) => ({
+              optionId: o.optionId,
+              value: o.value,
+              label: o.label,
+              status: o.status,
+            })),
+        };
+      })
+      .sort((x, y) => x.sortOrder - y.sortOrder || x.attributeId - y.attributeId);
   }
 
   private async defaultUnitId(m: EntityManager): Promise<number | null> {
@@ -138,7 +148,6 @@ export class ProductDetailsService {
     m: EntityManager,
     product: Pick<Product, 'productId' | 'categoryId'>,
     inputs: DetailInput[],
-    files: Express.Multer.File[] = [],
     user?: AuthUser | null,
   ): Promise<number[]> {
     if (!Array.isArray(inputs)) throw new BadRequestException('variants/details phải là mảng');
@@ -147,7 +156,7 @@ export class ProductDetailsService {
     const touched: number[] = [];
     let defaultUnit: number | null | undefined;
 
-    for (const [index, input] of inputs.entries()) {
+    for (const input of inputs) {
       if (!input || typeof input !== 'object')
         throw new BadRequestException('Dữ liệu sản phẩm chi tiết không hợp lệ');
       const id = Number(input.productDetailId ?? input.variantId) || undefined;
@@ -191,19 +200,7 @@ export class ProductDetailsService {
         detail.name = auto;
       }
 
-      const image = files.find(
-        (f) => f.fieldname === `variantImage_${index}` || f.fieldname === `detailImage_${index}`,
-      );
-      if (image)
-        detail.imageUrl = image.filename
-          ? `/uploads/${image.filename}`
-          : await this.uploads.uploadFile(image);
-
       await m.save(detail);
-      if (!detail.sku) {
-        detail.sku = `SP${product.productId}-${detail.productDetailId}`;
-        await m.save(detail);
-      }
       if (rows) await this.replaceValues(m, detail.productDetailId, rows);
       if (input.prices !== undefined) await this.addPrices(m, detail.productDetailId, input.prices);
       touched.push(detail.productDetailId);
@@ -214,10 +211,8 @@ export class ProductDetailsService {
   }
 
   private async applyFields(m: EntityManager, d: ProductDetail, input: DetailInput, used: boolean) {
-    if (input.sku !== undefined) d.sku = input.sku ? String(input.sku).trim().slice(0, 50) : null;
     if (input.barcode !== undefined)
       d.barcode = input.barcode ? String(input.barcode).trim().slice(0, 100) : null;
-    if (input.imageUrl !== undefined) d.imageUrl = input.imageUrl || null;
     if (input.specs !== undefined) d.specs = (input.specs ?? {}) as Record<string, any>;
     if (input.status !== undefined) {
       const s = Number(input.status);
@@ -394,7 +389,7 @@ export class ProductDetailsService {
           m.create(ProductDetail, {
             productId,
             name: buildDetailName(defs, rows) ?? 'Mới',
-            status: 0, // nháp: điền giá/SKU rồi bật bán
+            status: 0, // nháp: điền giá rồi bật bán
             specs: {},
             unitId,
             trackingType: 'BATCH',
@@ -403,8 +398,6 @@ export class ProductDetailsService {
             createdBy: actorId(user),
           }),
         );
-        d.sku = `SP${productId}-${d.productDetailId}`;
-        await m.save(d);
         await this.replaceValues(m, d.productDetailId, rows);
         out.push(d);
       }
@@ -457,7 +450,6 @@ export class ProductDetailsService {
         m,
         product,
         [{ ...input, productDetailId: undefined, variantId: undefined }],
-        [],
         user,
       );
     });
@@ -468,7 +460,7 @@ export class ProductDetailsService {
   async updateOne(productId: number, detailId: number, input: DetailInput, user: AuthUser) {
     await this.ds.transaction(async (m) => {
       const product = await this.lockProduct(m, productId, user);
-      await this.saveDetails(m, product, [{ ...input, productDetailId: detailId }], [], user);
+      await this.saveDetails(m, product, [{ ...input, productDetailId: detailId }], user);
     });
     await this.syncPlatform([detailId]);
     return this.findOne(productId, detailId);
@@ -630,7 +622,11 @@ export class ProductDetailsService {
         ...(opts.includeDeleted ? {} : { deletedAt: IsNull() }),
         ...(opts.ids ? { productDetailId: In(opts.ids.length ? opts.ids : [0]) } : {}),
       },
-      relations: { prices: true, unit: true, attributeValues: { attribute: true, option: true } },
+      relations: {
+        prices: true,
+        unit: true,
+        attributeValues: { attribute: true, option: true },
+      },
       order: { productDetailId: 'ASC' },
     });
     return list.map((d) => ({
@@ -653,7 +649,7 @@ export class ProductDetailsService {
       .andWhere('v.deletedAt IS NULL');
     if (q.status !== undefined) qb = qb.andWhere('v.status = :status', { status: q.status });
     if (q.search)
-      qb = qb.andWhere('(v.name ILIKE :kw OR v.sku ILIKE :kw)', { kw: `%${q.search}%` });
+      qb = qb.andWhere('(v.name ILIKE :kw OR v.barcode ILIKE :kw)', { kw: `%${q.search}%` });
     const [entities, total] = await qb
       .orderBy('v.productDetailId', 'ASC')
       .skip((page - 1) * limit)
@@ -687,7 +683,11 @@ export class ProductDetailsService {
   async findOne(productId: number, detailId: number) {
     const d = await this.details.findOne({
       where: { productId, productDetailId: detailId },
-      relations: { prices: true, unit: true, attributeValues: { attribute: true, option: true } },
+      relations: {
+        prices: true,
+        unit: true,
+        attributeValues: { attribute: true, option: true },
+      },
     });
     if (!d) throw new NotFoundException('Không tìm thấy sản phẩm chi tiết');
     const [p] = await this.ds.query('SELECT category_id FROM products WHERE product_id = $1', [

@@ -566,13 +566,13 @@ export class UsersService {
         'user.email',
         'user.customer_type',
         'user.emailVerified',
-        'user.created_at',
+        'user.createdAt',
         'role.id',
         'role.name',
       ])
       .where('user.user_id != :excludedId', { excludedId: 1 })
       .andWhere('role.name != :customerRole', { customerRole: 'CUSTOMER' })
-      .orderBy('user.created_at', 'DESC')
+      .orderBy('user.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 

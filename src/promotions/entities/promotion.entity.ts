@@ -3,9 +3,10 @@ import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
 import { PromotionApplicability } from './promotion-applicability.entity';
 import { Order } from '../../orders/entities/order.entity';
 import { PromotionBanner } from './promotion-banner.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('promotions')
-export class Promotion {
+export class Promotion extends AuditEntity {
   @OneToMany(() => PromotionBanner, (banner) => banner.promotion)
   banners: Relation<PromotionBanner[]>;
   @PrimaryGeneratedColumn({ name: 'promotion_id' })

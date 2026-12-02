@@ -1,13 +1,8 @@
-import {
-  Entity,
-  Column,
-  PrimaryGeneratedColumn,
-  CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Entity, Column, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('policies')
-export class Policy {
+export class Policy extends AuditEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -19,10 +14,4 @@ export class Policy {
 
   @Column()
   slug: string;
-
-  @CreateDateColumn()
-  createdAt: Date;
-
-  @UpdateDateColumn()
-  updatedAt: Date;
 }

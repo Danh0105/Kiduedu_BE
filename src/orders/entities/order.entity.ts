@@ -5,9 +5,10 @@ import { OrderItem } from './order-item.entity';
 import { User } from '../../users/entities/user.entity';
 import { Promotion } from '../../promotions/entities/promotion.entity';
 import { Address } from 'src/users/entities/address.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('orders')
-export class Order {
+export class Order extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'order_id' })
   orderId: number;
 

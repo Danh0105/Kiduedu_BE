@@ -44,7 +44,7 @@ export class InventoryTransferService {
         fromWarehouse: dto.fromWarehouse,
         toWarehouse: dto.toWarehouse,
         transferDate: new Date(),
-        createdById: userId,
+        createdBy: userId,
         status: 'IN_TRANSIT',
         note: dto.note,
       });

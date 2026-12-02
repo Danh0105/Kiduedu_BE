@@ -1,7 +1,8 @@
-import { Column, Entity, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('prizes')
-export class Prize {
+export class Prize extends AuditEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -14,7 +15,4 @@ export class Prize {
   // Tỷ lệ trúng (VD: 0.1 = 10%)
   @Column({ type: 'float' })
   probability: number;
-
-  @CreateDateColumn()
-  createdAt: Date;
 }

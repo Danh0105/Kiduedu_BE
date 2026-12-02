@@ -73,9 +73,14 @@ export class PromotionsService {
     LEFT JOIN products pr 
       ON pr.product_id = pa.product_id
 
-    LEFT JOIN product_images img 
-      ON img.product_id = pr.product_id
-      AND img.is_primary = true
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(
+        pr.image,
+        (SELECT im.url FROM images im
+          WHERE im.ref_table = 'products' AND im.ref_id = pr.product_id AND im.status = 'USE'
+          ORDER BY im.id ASC LIMIT 1)
+      ) AS image_url
+    ) img ON true
 
     /* ===== LẤY 1 GIÁ TỐT NHẤT CHO PRODUCT ===== */
 

@@ -1,16 +1,10 @@
 import type { Relation } from 'typeorm';
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  ManyToOne,
-  JoinColumn,
-  CreateDateColumn,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { ChatbotNode } from './chatbot-node.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('chatbot_options')
-export class ChatbotOption {
+export class ChatbotOption extends AuditEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -34,7 +28,4 @@ export class ChatbotOption {
 
   @Column({ name: 'sort_order', default: 0 })
   sortOrder: number;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
 }

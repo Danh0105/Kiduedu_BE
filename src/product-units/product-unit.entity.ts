@@ -1,4 +1,5 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 /** Khớp UNIT_DIMENSIONS của Inventory Platform. */
 export const UNIT_DIMENSIONS = [
@@ -14,7 +15,7 @@ export type UnitDimension = (typeof UNIT_DIMENSIONS)[number];
 
 /** Đơn vị tính (Cái, Hộp, Thùng, Kg…). `code` là mã đơn vị gửi sang Inventory Platform (baseUnit). */
 @Entity('product_units')
-export class ProductUnit {
+export class ProductUnit extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'unit_id' })
   unitId: number;
 
@@ -36,7 +37,4 @@ export class ProductUnit {
 
   @Column({ type: 'smallint', default: 1 })
   status: number;
-
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
-  createdAt: Date;
 }

@@ -97,7 +97,7 @@ export class InventoryPlatformLinksService {
   /** Settings of a product detail that map onto the platform item. */
   private async detailItemSpec(variantId: number) {
     const [v] = await this.dataSource.query(
-      `SELECT d.product_detail_id, d.name, d.sku, d.tracking_type, d.allocation_strategy, d.require_expiry,
+      `SELECT d.product_detail_id, d.name, d.tracking_type, d.allocation_strategy, d.require_expiry,
               d.low_stock_threshold, p.product_name,
               u.code AS unit_code, u.name AS unit_name, u.dimension AS unit_dimension, u.allows_fraction
          FROM product_details d
@@ -126,7 +126,6 @@ export class InventoryPlatformLinksService {
           ? { lowStockThreshold: String(v.low_stock_threshold) }
           : {}),
       },
-      localSku: v.sku ?? null,
     };
   }
 
@@ -147,7 +146,7 @@ export class InventoryPlatformLinksService {
           sku: platformItemSku(variantId),
           ...spec.item,
           externalProductId,
-          metadata: { localVariantId: variantId, localSku: spec.localSku },
+          metadata: { localVariantId: variantId },
         },
         { idempotencyKey: `kido-item-variant-${variantId}-create` },
       );

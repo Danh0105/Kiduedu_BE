@@ -1,17 +1,11 @@
 import type { Relation } from 'typeorm';
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  JoinColumn,
-  ManyToOne,
-  PrimaryGeneratedColumn,
-} from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { ProductDetail } from './product-detail.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 /** Giá BÁN của product detail theo thời gian ('base' | 'promo'). Giá vốn lấy từ lô nhập, không lưu ở đây. */
 @Entity('product_detail_prices')
-export class ProductDetailPrice {
+export class ProductDetailPrice extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'price_id' })
   priceId: number;
 
@@ -32,9 +26,6 @@ export class ProductDetailPrice {
 
   @Column({ name: 'end_at', type: 'timestamp', nullable: true })
   endAt: Date | null;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
 
   @ManyToOne(() => ProductDetail, (d) => d.prices, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'product_detail_id' })

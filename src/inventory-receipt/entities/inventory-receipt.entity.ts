@@ -3,9 +3,10 @@ import { Warehouse } from 'src/warehouse/warehouse.entity';
 import { Entity, PrimaryGeneratedColumn, Column, OneToMany, ManyToOne, JoinColumn } from 'typeorm';
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 import { Supplier } from 'src/supplier/supplier.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('inventory_receipts')
-export class InventoryReceipt {
+export class InventoryReceipt extends AuditEntity {
   @Column({ name: 'warehouse_id', type: 'int', nullable: true })
   warehouseId: number;
   @ManyToOne(() => Warehouse)
@@ -58,19 +59,6 @@ export class InventoryReceipt {
     default: 0,
   })
   totalAmount: number | null;
-
-  @Column('timestamptz', {
-    name: 'created_at',
-    default: () => 'CURRENT_TIMESTAMP',
-  })
-  createdAt: Date;
-
-  @Column('timestamptz', {
-    name: 'updated_at',
-    default: () => 'CURRENT_TIMESTAMP',
-    onUpdate: 'CURRENT_TIMESTAMP',
-  })
-  updatedAt: Date;
 
   // trong InventoryReceipt
   @OneToMany(() => InventoryReceiptItem, (item) => item.receipt)

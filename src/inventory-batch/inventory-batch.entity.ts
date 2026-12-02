@@ -1,7 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('inventory_batches')
-export class InventoryBatch {
+export class InventoryBatch extends AuditEntity {
   @PrimaryGeneratedColumn()
   batch_id: number;
 
@@ -19,7 +20,4 @@ export class InventoryBatch {
 
   @Column()
   remaining_quantity: number;
-
-  @CreateDateColumn({ type: 'timestamp' })
-  created_at: Date;
 }

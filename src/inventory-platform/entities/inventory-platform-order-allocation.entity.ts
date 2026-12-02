@@ -1,7 +1,8 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('inventory_platform_order_allocations')
-export class InventoryPlatformOrderAllocation {
+export class InventoryPlatformOrderAllocation extends AuditEntity {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
 
@@ -26,7 +27,4 @@ export class InventoryPlatformOrderAllocation {
 
   @Column({ name: 'legacy_deducted', type: 'boolean', default: false })
   legacyDeducted: boolean;
-
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
-  createdAt: Date;
 }

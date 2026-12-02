@@ -1,17 +1,10 @@
 import type { Relation } from 'typeorm';
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  OneToMany,
-  Index,
-  CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, OneToMany, Index } from 'typeorm';
 import { ChatbotOption } from './chatbot-option.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('chatbot_nodes')
-export class ChatbotNode {
+export class ChatbotNode extends AuditEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -29,10 +22,4 @@ export class ChatbotNode {
     cascade: true,
   })
   options: Relation<ChatbotOption[]>;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
-
-  @UpdateDateColumn({ name: 'updated_at' })
-  updatedAt: Date;
 }

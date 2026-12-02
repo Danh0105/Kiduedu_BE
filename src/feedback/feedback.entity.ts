@@ -1,7 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('feedback')
-export class Feedback {
+export class Feedback extends AuditEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -13,7 +14,4 @@ export class Feedback {
 
   @Column({ type: 'text' })
   message: string;
-
-  @CreateDateColumn()
-  createdAt: Date;
 }

@@ -1,11 +1,12 @@
 import type { Relation } from 'typeorm';
-import { Entity, Column, PrimaryColumn, CreateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Entity, Column, PrimaryColumn, ManyToOne, JoinColumn } from 'typeorm';
 
 import { Warehouse } from '../warehouse/warehouse.entity';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('inventory_daily_snapshot')
-export class InventoryDailySnapshot {
+export class InventoryDailySnapshot extends AuditEntity {
   @PrimaryColumn({ name: 'snapshot_date', type: 'date' })
   snapshotDate: Date;
 
@@ -34,7 +35,4 @@ export class InventoryDailySnapshot {
 
   @Column({ name: 'closing_stock', default: 0 })
   closingStock: number;
-
-  @CreateDateColumn({ name: 'created_at' })
-  createdAt: Date;
 }

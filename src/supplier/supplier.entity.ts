@@ -1,16 +1,10 @@
 import type { Relation } from 'typeorm';
 import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-receipt.entity';
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  CreateDateColumn,
-  UpdateDateColumn,
-  OneToMany,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('suppliers')
-export class Supplier {
+export class Supplier extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'supplier_id' })
   supplierId: number;
 
@@ -28,20 +22,6 @@ export class Supplier {
 
   @Column({ type: 'text', nullable: true })
   note: string;
-
-  @CreateDateColumn({
-    name: 'created_at',
-    type: 'timestamp',
-    default: () => 'now()',
-  })
-  createdAt: Date;
-
-  @UpdateDateColumn({
-    name: 'updated_at',
-    type: 'timestamp',
-    default: () => 'now()',
-  })
-  updatedAt: Date;
 
   @OneToMany(() => InventoryReceipt, (receipt) => receipt.supplier)
   receipts: Relation<InventoryReceipt[]>;

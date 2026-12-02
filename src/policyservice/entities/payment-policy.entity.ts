@@ -1,13 +1,8 @@
-import {
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-  CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('paymentpolicy')
-export class PaymentPolicy {
+export class PaymentPolicy extends AuditEntity {
   // Lưu BIGINT dưới dạng string để an toàn trong JS
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
@@ -17,10 +12,4 @@ export class PaymentPolicy {
 
   @Column({ type: 'text', nullable: true })
   description?: string | null;
-
-  @CreateDateColumn({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
-  createdAt: Date;
-
-  @UpdateDateColumn({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
-  updatedAt: Date;
 }
