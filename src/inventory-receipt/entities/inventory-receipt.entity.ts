@@ -46,6 +46,14 @@ export class InventoryReceipt extends AuditEntity {
   })
   referenceNo?: string | null;
 
+  /** PURCHASE | CUSTOMER_RETURN | OTHER */
+  @Column('varchar', { name: 'reason_code', length: 32, nullable: true })
+  reasonCode?: string | null;
+
+  /** ORDER | PURCHASE_ORDER | OTHER */
+  @Column('varchar', { name: 'reference_type', length: 32, nullable: true })
+  referenceType?: string | null;
+
   @Column('text', {
     name: 'note',
     nullable: true,

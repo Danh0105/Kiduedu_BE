@@ -51,6 +51,14 @@ export class CreateIssueDto {
   note?: string;
 
   @IsOptional()
+  @IsIn(['ORDER', 'PURCHASE_ORDER', 'OTHER'])
+  referenceType?: string;
+
+  @IsOptional()
+  @IsString()
+  referenceNo?: string;
+
+  @IsOptional()
   @IsIn(['ISSUE', 'DISPOSAL', 'SUPPLIER_RETURN'])
   issueType?: 'ISSUE' | 'DISPOSAL' | 'SUPPLIER_RETURN';
 }

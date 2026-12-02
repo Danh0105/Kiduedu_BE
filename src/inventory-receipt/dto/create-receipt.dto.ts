@@ -9,6 +9,7 @@ import {
   ArrayMinSize,
   Matches,
   MaxLength,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 export class ReceiptItemDto {
@@ -30,7 +31,11 @@ export class ReceiptItemDto {
 }
 
 export class CreateReceiptDto {
+  /** Bỏ qua: số phiếu do BE cấp (NK + ngày + 4 số). Giữ để client cũ không lỗi. */
   @IsOptional() @IsString() receiptCode?: string;
+  @IsOptional() @IsIn(['PURCHASE', 'CUSTOMER_RETURN', 'OTHER']) reasonCode?: string;
+  @IsOptional() @IsIn(['ORDER', 'PURCHASE_ORDER', 'OTHER']) referenceType?: string;
+  @IsOptional() @IsString() @MaxLength(100) referenceNo?: string;
   @IsOptional() @IsString() note?: string;
   @Type(() => Number) @IsInt() @Min(1) warehouseId: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) supplierId?: number;

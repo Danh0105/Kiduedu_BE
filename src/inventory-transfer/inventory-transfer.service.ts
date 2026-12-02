@@ -11,6 +11,7 @@ import { ProductVariantInventory } from '../inventory/entities/product-variant-i
 import { CreateTransferDto } from './dto/create-transfer.dto';
 import { InventoryTransactionService } from 'src/inventory-transactions/inventory-transaction.service';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { DocumentNumberService } from 'src/common/document-number/document-number.service';
 
 @Injectable()
 export class InventoryTransferService {
@@ -27,6 +28,7 @@ export class InventoryTransferService {
     private transactionService: InventoryTransactionService,
     private dataSource: DataSource,
     private readonly platform: InventoryPlatformService,
+    private readonly docNumbers: DocumentNumberService,
   ) {}
 
   async createTransfer(dto: CreateTransferDto, userId: number, idempotencyKey?: string) {
@@ -40,7 +42,9 @@ export class InventoryTransferService {
 
     return this.dataSource.transaction(async (manager) => {
       const transfer = manager.create(InventoryTransfer, {
-        transferCode: dto.transferCode,
+        transferCode: await this.docNumbers.next('transfer', manager),
+        referenceType: dto.referenceNo ? (dto.referenceType ?? 'OTHER') : null,
+        referenceNo: dto.referenceNo?.trim() || null,
         fromWarehouse: dto.fromWarehouse,
         toWarehouse: dto.toWarehouse,
         transferDate: new Date(),

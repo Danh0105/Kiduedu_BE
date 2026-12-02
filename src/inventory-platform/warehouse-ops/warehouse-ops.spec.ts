@@ -83,6 +83,7 @@ describe('WarehouseOpsService', () => {
       links as any,
       readModel as any,
       ds as any,
+      {} as any,
     );
     return { svc, readModel, links };
   };
@@ -122,7 +123,7 @@ describe('WarehouseOpsService', () => {
       warehouseId: 1,
       warehouseName: 'Kho HCM',
     });
-    expect(client.get.mock.calls[0][1]).toMatchObject({ from: '2026-12-01T00:00:00.000+07:00' });
+    expect((client.get.mock.calls[0] as unknown[])[1]).toMatchObject({ from: '2026-12-01T00:00:00.000+07:00' });
   });
 
   it('hides expected quantities for users without approve permission', async () => {
@@ -220,6 +221,7 @@ describe('WarehouseOpsService', () => {
   it('refuses when the platform is disabled', async () => {
     const svc = new WarehouseOpsService(
       { enabled: false } as any,
+      {} as any,
       {} as any,
       {} as any,
       {} as any,

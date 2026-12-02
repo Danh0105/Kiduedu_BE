@@ -11,6 +11,7 @@ import { CreateReceiptDto } from './dto/create-receipt.dto';
 import { ReceiptQueryDto } from './dto/receipt-query.dto';
 import { InventoryDailySnapshotService } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.service';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { DocumentNumberService } from 'src/common/document-number/document-number.service';
 
 @Injectable()
 export class InventoryReceiptService {
@@ -23,25 +24,22 @@ export class InventoryReceiptService {
 
     private dataSource: DataSource,
     private readonly platform: InventoryPlatformService,
+    private readonly docNumbers: DocumentNumberService,
   ) {}
-  private generateReceiptCode() {
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const random = Math.floor(1000 + Math.random() * 9000);
-    return `RC${date}${random}`;
-  }
   async createReceipt(dto: CreateReceiptDto, idempotencyKey?: string, actorId?: number | null) {
     if (!Array.isArray(dto.items) || dto.items.length === 0) {
       throw new BadRequestException('Items must be a non-empty array');
     }
     if (this.platform.enabled) {
-      return this.platform.createReceipt(dto, idempotencyKey, { id: actorId }, () =>
-        this.generateReceiptCode(),
-      );
+      return this.platform.createReceipt(dto, idempotencyKey, { id: actorId });
     }
 
     return this.dataSource.transaction(async (manager) => {
       const receipt = manager.create(InventoryReceipt, {
-        receiptCode: dto.receiptCode || this.generateReceiptCode(),
+        receiptCode: await this.docNumbers.next('receipt', manager),
+        reasonCode: dto.reasonCode ?? 'PURCHASE',
+        referenceType: dto.referenceNo ? (dto.referenceType ?? 'OTHER') : null,
+        referenceNo: dto.referenceNo?.trim() || null,
         warehouseId: dto.warehouseId,
         supplierId: dto.supplierId,
         note: dto.note,

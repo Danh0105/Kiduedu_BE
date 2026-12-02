@@ -40,6 +40,7 @@ import { InventoryIssueModule } from './inventory-issues/inventory-issue.module'
 import { InventoryReceiptModule } from './inventory-receipt/inventory-receipt.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { SupplierModule } from './supplier/supplier.module';
+import { DocumentNumberModule } from './common/document-number/document-number.service';
 import { ProductDetailsModule } from './product-details/product-details.module';
 import { AttributesModule } from './attributes/attributes.module';
 import { ProductUnitsModule } from './product-units/product-units.module';
@@ -164,6 +165,7 @@ import { InventoryPlatformModule } from './inventory-platform/inventory-platform
     InventoryTransactionModule,
     InventoryDailySnapshotModule,
     SupplierModule,
+    DocumentNumberModule,
     ProductDetailsModule,
     AttributesModule,
     ProductUnitsModule,

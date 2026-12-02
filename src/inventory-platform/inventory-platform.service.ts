@@ -35,6 +35,13 @@ import { InventoryIssueItem } from '../inventory-issues/entities/inventory-issue
 import { InventoryTransfer } from '../inventory-transfer/entities/inventory-transfer.entity';
 import { InventoryTransferItem } from '../inventory-transfer/entities/inventory-transfer-item.entity';
 import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-order-allocation.entity';
+import { DocumentNumberService } from '../common/document-number/document-number.service';
+import {
+  describeIssue,
+  describeReceipt,
+  describeTransfer,
+  orderCode,
+} from '../common/document-number/document-rules';
 
 export interface Actor {
   id?: number | string | null;
@@ -65,6 +72,7 @@ export class InventoryPlatformService implements OnModuleInit {
     private readonly links: InventoryPlatformLinksService,
     private readonly ops: InventoryPlatformOpsService,
     private readonly readModel: InventoryPlatformReadModelService,
+    private readonly docNumbers: DocumentNumberService,
   ) {}
 
   get enabled() {
@@ -252,6 +260,9 @@ export class InventoryPlatformService implements OnModuleInit {
       supplierId?: number;
       note?: string;
       receiptCode?: string;
+      reasonCode?: string;
+      referenceType?: string;
+      referenceNo?: string;
       items: {
         variantId: number;
         quantity: number;
@@ -263,10 +274,27 @@ export class InventoryPlatformService implements OnModuleInit {
     },
     idempotencyKey: string | undefined,
     actor: Actor,
-    generateCode: () => string,
   ) {
     const key = `kido-receipt-${idempotencyKey ?? randomUUID()}`;
     const requestHash = payloadHash(dto);
+    const reasonCode = dto.reasonCode || 'PURCHASE';
+    if (reasonCode === 'PURCHASE' && !dto.supplierId)
+      throw new BadRequestException('Nhập hàng từ nhà cung cấp: hãy chọn nhà cung cấp.');
+    if (
+      reasonCode === 'CUSTOMER_RETURN' &&
+      (dto.referenceType !== 'ORDER' || !dto.referenceNo?.trim())
+    )
+      throw new BadRequestException('Nhập hàng khách trả lại: hãy nhập mã đơn hàng tham chiếu.');
+    const ref = await this.docNumbers.normalizeReference(dto.referenceType, dto.referenceNo);
+    const [supplier] = dto.supplierId
+      ? await this.dataSource.query('SELECT supplier_name FROM suppliers WHERE supplier_id = $1', [
+          dto.supplierId,
+        ])
+      : [];
+    if (dto.supplierId && !supplier) throw new BadRequestException('Nhà cung cấp không tồn tại.');
+    const note =
+      dto.note?.trim() ||
+      describeReceipt({ reasonCode, supplierName: supplier?.supplier_name, ...ref });
     const items = [...dto.items].sort((a, b) => a.variantId - b.variantId);
     const ctx = await this.lineContext(
       dto.warehouseId,
@@ -278,10 +306,13 @@ export class InventoryPlatformService implements OnModuleInit {
     const opId = await this.inTx(key, requestHash, async (m) => {
       const receipt = await m.save(
         m.create(InventoryReceipt, {
-          receiptCode: dto.receiptCode || generateCode(),
+          receiptCode: await this.docNumbers.next('receipt', m),
           warehouseId: dto.warehouseId,
           supplierId: dto.supplierId ?? null,
-          note: dto.note,
+          reasonCode,
+          referenceType: ref.referenceType,
+          referenceNo: ref.referenceNo,
+          note,
           receiptDate: new Date(),
           type: 'import',
           totalAmount: 0,
@@ -313,11 +344,12 @@ export class InventoryPlatformService implements OnModuleInit {
         method: 'POST',
         path: '/v1/stock/imports',
         payload: {
-          type: 'RECEIPT',
+          type: reasonCode === 'CUSTOMER_RETURN' ? 'CUSTOMER_RETURN' : 'RECEIPT',
           warehouseId: ctx.platformWarehouseId,
+          reasonCode,
           ...(supplierCode(dto.supplierId) ? { supplierCode: supplierCode(dto.supplierId) } : {}),
           externalRef: { type: 'kido_receipt', id: String(receipt.receiptId) },
-          ...(dto.note ? { note: dto.note.slice(0, 2000) } : {}),
+          note: `${receipt.receiptCode} · ${note}`.slice(0, 2000),
           lines: saved.map((it, idx) => ({
             externalProductId: variantExternalId(Number(it.variantId)),
             quantity: qty(it.quantity),
@@ -356,15 +388,18 @@ export class InventoryPlatformService implements OnModuleInit {
       warehouseId: number;
       note?: string;
       issueType?: 'ISSUE' | 'DISPOSAL' | 'SUPPLIER_RETURN';
+      referenceType?: string;
+      referenceNo?: string;
       items: { variantId: number; quantity: number; batchId?: string }[];
     },
     idempotencyKey: string | undefined,
     actor: Actor,
-    generateCode: () => string,
   ) {
     const key = `kido-issue-${idempotencyKey ?? randomUUID()}`;
     const requestHash = payloadHash(dto);
     const issueType = dto.issueType ?? 'ISSUE';
+    const ref = await this.docNumbers.normalizeReference(dto.referenceType, dto.referenceNo);
+    const note = dto.note?.trim() || describeIssue({ reasonCode: issueType, ...ref });
     const lines = mergeIssueLines(dto.items);
     const ctx = await this.lineContext(
       dto.warehouseId,
@@ -379,10 +414,13 @@ export class InventoryPlatformService implements OnModuleInit {
     const opId = await this.inTx(key, requestHash, async (m) => {
       const issue = await m.save(
         m.create(InventoryIssue, {
-          issueCode: generateCode(),
+          issueCode: await this.docNumbers.next('issue', m),
           warehouseId: dto.warehouseId,
           issueDate: new Date(),
-          note: dto.note,
+          reasonCode: issueType,
+          referenceType: ref.referenceType,
+          referenceNo: ref.referenceNo,
+          note,
         }),
       );
       for (const l of lines) {
@@ -403,9 +441,9 @@ export class InventoryPlatformService implements OnModuleInit {
         payload: {
           type: issueType,
           warehouseId: ctx.platformWarehouseId,
-          ...(issueType === 'DISPOSAL' ? { reasonCode: 'DISPOSAL' } : {}),
+          reasonCode: issueType,
           externalRef: { type: 'kido_issue', id: String(issue.issueId) },
-          ...(dto.note ? { note: dto.note.slice(0, 2000) } : {}),
+          note: `${issue.issueCode} · ${note}`.slice(0, 2000),
           lines: lines.map((l) => ({
             externalProductId: variantExternalId(l.variantId),
             quantity: qty(l.quantity),
@@ -433,6 +471,8 @@ export class InventoryPlatformService implements OnModuleInit {
     dto: {
       transferCode?: string;
       note?: string;
+      referenceType?: string;
+      referenceNo?: string;
       fromWarehouse: number;
       toWarehouse: number;
       items: { variantId: number; quantity: number }[];
@@ -459,19 +499,38 @@ export class InventoryPlatformService implements OnModuleInit {
     };
     const replay = await this.replayIfExists(key, requestHash);
     if (replay) return this.loadTransfer(Number(replay.localRef));
+    const ref = await this.docNumbers.normalizeReference(dto.referenceType, dto.referenceNo);
+    const names = new Map<number, string>(
+      (
+        await this.dataSource.query(
+          'SELECT warehouse_id, warehouse_name FROM warehouses WHERE warehouse_id = ANY($1)',
+          [[dto.fromWarehouse, dto.toWarehouse]],
+        )
+      ).map((w: { warehouse_id: number; warehouse_name: string }) => [
+        Number(w.warehouse_id),
+        w.warehouse_name,
+      ]),
+    );
+    const note =
+      dto.note?.trim() ||
+      describeTransfer({
+        fromName: names.get(dto.fromWarehouse),
+        toName: names.get(dto.toWarehouse),
+        ...ref,
+      });
 
     const opId = await this.inTx(key, requestHash, async (m) => {
       const transfer = await m.save(
         m.create(InventoryTransfer, {
-          transferCode:
-            dto.transferCode ||
-            `CK${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomUUID().slice(0, 8).toUpperCase()}`,
+          transferCode: await this.docNumbers.next('transfer', m),
+          referenceType: ref.referenceType,
+          referenceNo: ref.referenceNo,
           fromWarehouse: dto.fromWarehouse,
           toWarehouse: dto.toWarehouse,
           transferDate: new Date(),
           createdBy: (actor.id as number) ?? null,
           status: 'IN_TRANSIT',
-          note: dto.note,
+          note,
         } as Partial<InventoryTransfer>),
       );
       for (const [variantId, quantity] of lines) {
@@ -493,7 +552,7 @@ export class InventoryPlatformService implements OnModuleInit {
           sourceWarehouseId: from.platformWarehouseId,
           targetWarehouseId: toPlatformId,
           externalRef: { type: 'kido_transfer', id: transfer.transferCode },
-          ...(dto.note ? { note: dto.note.slice(0, 2000) } : {}),
+          note: `${transfer.transferCode} · ${note}`.slice(0, 2000),
           lines: lines.map(([variantId, quantity]) => ({
             externalProductId: variantExternalId(variantId),
             quantity: qty(quantity),
@@ -798,6 +857,7 @@ export class InventoryPlatformService implements OnModuleInit {
       warehouseId: ctx.platformWarehouseId,
       externalRef: { type: 'order', id: String(orderId) },
       reasonCode: 'SALE',
+      note: `Xuất kho từ đơn hàng ${orderCode(orderId)}`,
       lines: lines.map((l) => ({
         externalProductId: variantExternalId(l.variantId),
         quantity: qty(l.quantity),
@@ -812,6 +872,8 @@ export class InventoryPlatformService implements OnModuleInit {
       if (!order) throw new NotFoundException('Order not found');
       if (order.status !== 'Confirmed')
         throw new BadRequestException(`Không thể chuyển đơn từ ${order.status} sang Shipping`);
+      // Số phiếu XK chỉ cấp khi chưa có op (gửi lại không làm nhảy số).
+      const documentCode = existing ? undefined : await this.docNumbers.next('issue', m);
       const { state, op } = await this.ops.begin(m, {
         key,
         kind: 'order_ship',
@@ -821,6 +883,7 @@ export class InventoryPlatformService implements OnModuleInit {
         payload,
         context: {
           actorId: adminId,
+          ...(documentCode ? { documentCode } : {}),
           lineVariants: lines.map((l) => l.variantId),
           stockKeys: lines.map((l) => ({ variantId: l.variantId, warehouseId })),
           ...ctx.lineCtx,

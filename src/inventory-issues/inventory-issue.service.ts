@@ -10,6 +10,7 @@ import { CreateIssueDto } from './dto/create-issue.dto';
 import { InventoryTransactionService } from 'src/inventory-transactions/inventory-transaction.service';
 import { InventoryDailySnapshotService } from 'src/inventory-daily-snapshot/inventory-daily-snapshot.service';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { DocumentNumberService } from 'src/common/document-number/document-number.service';
 
 @Injectable()
 export class InventoryIssueService {
@@ -28,30 +29,19 @@ export class InventoryIssueService {
 
     private dataSource: DataSource,
     private readonly platform: InventoryPlatformService,
+    private readonly docNumbers: DocumentNumberService,
   ) {}
-  generateIssueCode() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-
-    const random = Math.floor(1000 + Math.random() * 9000);
-
-    return `XK${y}${m}${d}-${random}`;
-  }
   async create(dto: CreateIssueDto, idempotencyKey?: string, actorId?: number | null) {
     if (this.platform.enabled) {
-      return this.platform.createIssue(
-        dto,
-        idempotencyKey ?? dto.idempotencyKey,
-        { id: actorId },
-        () => this.generateIssueCode(),
-      );
+      return this.platform.createIssue(dto, idempotencyKey ?? dto.idempotencyKey, { id: actorId });
     }
 
     return this.dataSource.transaction(async (manager) => {
       const issue = manager.create(InventoryIssue, {
-        issueCode: this.generateIssueCode(),
+        issueCode: await this.docNumbers.next('issue', manager),
+        reasonCode: dto.issueType ?? 'ISSUE',
+        referenceType: dto.referenceNo ? (dto.referenceType ?? 'OTHER') : null,
+        referenceNo: dto.referenceNo?.trim() || null,
         warehouseId: dto.warehouseId,
         issueDate: new Date(),
         note: dto.note,

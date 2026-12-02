@@ -9,6 +9,10 @@ export class InventoryTransfer extends AuditEntity {
   @Column({ name: 'transfer_code', unique: true }) transferCode: string;
   @Column({ name: 'transfer_date', type: 'timestamptz' }) transferDate: Date;
   @Column({ type: 'text', nullable: true }) note?: string;
+  @Column({ name: 'reference_type', type: 'varchar', length: 32, nullable: true }) referenceType?:
+    string | null;
+  @Column({ name: 'reference_no', type: 'varchar', length: 100, nullable: true }) referenceNo?:
+    string | null;
   @Column({ name: 'from_warehouse' }) fromWarehouse: number;
   @ManyToOne(() => Warehouse)
   @JoinColumn({ name: 'from_warehouse' })

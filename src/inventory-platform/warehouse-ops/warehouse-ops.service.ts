@@ -16,6 +16,8 @@ import {
   StockKey,
 } from '../inventory-platform-read-model.service';
 import { InventoryPlatformConfig } from '../inventory-platform.config';
+import { DocumentNumberService } from '../../common/document-number/document-number.service';
+import { DocumentKind } from '../../common/document-number/document-rules';
 import { PlatformError, toHttpException } from '../platform-errors';
 import {
   ADJUSTMENT_REASONS,
@@ -99,6 +101,7 @@ export class WarehouseOpsService {
     private readonly links: InventoryPlatformLinksService,
     private readonly readModel: InventoryPlatformReadModelService,
     private readonly dataSource: DataSource,
+    private readonly docNumbers: DocumentNumberService,
   ) {}
 
   // ================================================================ chứng từ
@@ -129,8 +132,9 @@ export class WarehouseOpsService {
         )
       : res.data;
     const ctx = await this.context();
+    const codes = await this.localCodes(rows);
     return {
-      data: rows.map((d) => this.summary(d, ctx)),
+      data: rows.map((d) => this.summary(d, ctx, codes.get(d.id))),
       nextCursor: res.page?.hasMore ? (res.page.nextCursor ?? null) : null,
     };
   }
@@ -149,8 +153,9 @@ export class WarehouseOpsService {
       ...(d.movements ?? []).map((m) => productDetailIdOf(m.sku)),
     ];
     const names = await this.productNames(ids);
+    const codes = await this.localCodes([d]);
     return {
-      ...this.summary(d, ctx),
+      ...this.summary(d, ctx, codes.get(d.id)),
       reversedBy: d.reversedBy ?? null,
       lines: (d.lines ?? []).map((l) => {
         const pid = productDetailIdOf(l.sku ?? l.externalProductId);
@@ -651,7 +656,56 @@ export class WarehouseOpsService {
     };
   }
 
-  private summary(d: Doc, ctx: Awaited<ReturnType<WarehouseOpsService['context']>>) {
+  /** Số phiếu nội bộ (NK/XK/CK…) theo externalRef của chứng từ platform. */
+  private async localCodes(docs: Doc[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const ids = (type: string) =>
+      docs
+        .filter((d) => d.externalRef?.type === type && /^\d+$/.test(d.externalRef.id))
+        .map((d) => Number(d.externalRef!.id));
+    const pick = async (type: string, sql: string) => {
+      const list = ids(type);
+      if (!list.length) return;
+      const params = type === 'order' ? list.map(String) : list;
+      const rows: { id: string; code: string | null }[] = await this.dataSource.query(sql, [
+        params,
+      ]);
+      const byId = new Map(rows.map((r) => [String(r.id), r.code]));
+      for (const d of docs) {
+        const code = d.externalRef?.type === type ? byId.get(d.externalRef.id) : null;
+        if (code) out.set(d.id, code);
+      }
+    };
+    await pick(
+      'kido_receipt',
+      'SELECT receipt_id AS id, receipt_code AS code FROM inventory_receipts WHERE receipt_id = ANY($1)',
+    );
+    await pick(
+      'kido_issue',
+      'SELECT issue_id AS id, issue_code AS code FROM inventory_issues WHERE issue_id = ANY($1)',
+    );
+    await pick(
+      'order',
+      `SELECT DISTINCT ON (local_ref) local_ref AS id, context->>'documentCode' AS code FROM inventory_platform_ops
+        WHERE kind = 'order_ship' AND local_ref = ANY($1::text[]) ORDER BY local_ref, id DESC`,
+    );
+    for (const d of docs)
+      if (d.externalRef?.type === 'kido_transfer') out.set(d.id, d.externalRef.id);
+    return out;
+  }
+
+  /** Mã phiếu dự kiến cho form (không giữ chỗ). */
+  nextNumber(kind: string) {
+    if (!['receipt', 'issue', 'transfer'].includes(kind))
+      throw new BadRequestException('Loại phiếu không hợp lệ');
+    return this.docNumbers.peek(kind as DocumentKind).then((code) => ({ code }));
+  }
+
+  private summary(
+    d: Doc,
+    ctx: Awaited<ReturnType<WarehouseOpsService['context']>>,
+    code?: string | null,
+  ) {
     const wh = d.sourceWarehouseId ?? d.targetWarehouseId;
     const target = d.sourceWarehouseId && d.targetWarehouseId ? d.targetWarehouseId : null;
     return {
@@ -665,8 +719,12 @@ export class WarehouseOpsService {
       targetWarehouseId: target ? (ctx.whLocal.get(target) ?? null) : null,
       targetWarehouseName: target ? (ctx.whName.get(target) ?? null) : null,
       occurredAt: d.occurredAt,
+      code: code ?? null,
       reasonCode: d.reasonCode,
       note: d.note,
+      /** Diễn giải: ghi chú chứng từ bỏ tiền tố "<số phiếu> · ". */
+      description:
+        code && d.note?.startsWith(`${code} · `) ? d.note.slice(code.length + 3) : d.note,
       externalRef: d.externalRef ?? null,
       reversalOfDocumentId: d.reversalOfDocumentId ?? null,
     };

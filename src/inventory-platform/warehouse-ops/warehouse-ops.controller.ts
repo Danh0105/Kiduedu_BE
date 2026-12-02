@@ -42,6 +42,13 @@ export class InventoryDocumentsController {
     });
   }
 
+  /** Số phiếu dự kiến: ?kind=receipt|issue|transfer → { code } (khai báo trước ':id'). */
+  @Get('next-number')
+  @Permissions('inventory.read')
+  nextNumber(@Query('kind') kind: string) {
+    return this.ops.nextNumber(kind);
+  }
+
   @Get(':id')
   @Permissions('inventory.read')
   get(@Param('id') id: string) {
