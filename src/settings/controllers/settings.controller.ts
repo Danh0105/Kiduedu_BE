@@ -1,8 +1,13 @@
-import { Controller, Get, Param, Put, Body, HttpCode } from '@nestjs/common';
+import { Controller, Get, Param, Put, Body, HttpCode, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { PermissionGuard } from 'src/auth/permission.guard';
+import { Permissions } from 'src/auth/permissions.decorator';
 import { SettingsService } from '../services/setting-email.service';
 import { Setting } from '../entities/setting-email.entity';
 
-// TODO: Add proper auth guard for admin access
+// Holds secrets (e.g. MAIL_PASS): admin only.
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Permissions('system.read')
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
