@@ -35,6 +35,7 @@ import { Product } from './entities/product.entity';
 import { ProductService } from './product.service';
 import { GetProductsQueryDto } from './dto/get-product-query.dto';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
+import { actorId, isStoreOwner } from 'src/common/auth/ownership';
 
 @Controller('products')
 export class ProductController {
@@ -137,7 +138,7 @@ export class ProductController {
   @Get('admin')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.read')
-  async findAllForAdmin(@Query() query: AdminProductQueryDto) {
+  async findAllForAdmin(@Query() query: AdminProductQueryDto, @Req() req) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
 
@@ -147,7 +148,8 @@ export class ProductController {
       status: query.status,
       minPrice: query.min_price,
       maxPrice: query.max_price,
-      createdBy: query.created_by,
+      // Chủ cửa hàng chỉ xem sản phẩm của mình.
+      createdBy: isStoreOwner(req.user) ? (actorId(req.user) ?? -1) : query.created_by,
       fromDate: query.from_date,
       toDate: query.to_date,
       stockStatus:

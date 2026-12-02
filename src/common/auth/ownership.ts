@@ -16,6 +16,15 @@ export function isAdmin(user: AuthUser | null | undefined): boolean {
   return ADMIN_ROLE_NAMES.includes(String(name ?? '').toLowerCase());
 }
 
+/** Role chủ cửa hàng (store.kidoedu.edu.vn): chỉ thấy / sửa / xoá sản phẩm mình tạo. */
+export const STORE_ROLE_NAMES = ['store'];
+
+export function isStoreOwner(user: AuthUser | null | undefined): boolean {
+  const role = user?.role;
+  const name = typeof role === 'string' ? role : role?.name;
+  return STORE_ROLE_NAMES.includes(String(name ?? '').toLowerCase());
+}
+
 export function actorId(user: AuthUser | null | undefined): number | null {
   const id = Number(user?.user_id);
   return Number.isInteger(id) && id > 0 ? id : null;

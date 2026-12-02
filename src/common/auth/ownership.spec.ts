@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { actorId, assertOwnerOrAdmin, isAdmin } from './ownership';
+import { actorId, assertOwnerOrAdmin, isAdmin, isStoreOwner } from './ownership';
 
 const admin = { user_id: 1, role: { id: 1, name: 'Admin' } } as any;
 const staff = { user_id: 7, role: { id: 3, name: 'staff' } } as any;
@@ -21,5 +21,12 @@ describe('ownership', () => {
   it('actorId', () => {
     expect(actorId(staff)).toBe(7);
     expect(actorId(null)).toBeNull();
+  });
+
+  it('detects store owner role case-insensitively', () => {
+    expect(isStoreOwner({ user_id: 9, role: { id: 5, name: 'STORE' } })).toBe(true);
+    expect(isStoreOwner(staff)).toBe(false);
+    expect(isStoreOwner(admin)).toBe(false);
+    expect(isStoreOwner(null)).toBe(false);
   });
 });
