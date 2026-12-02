@@ -1,10 +1,12 @@
-import { In, Not } from 'typeorm';
+import { In, Not, QueryFailedError, Raw } from 'typeorm';
 import {
   Injectable,
   BadRequestException,
   Redirect,
   NotFoundException,
   ForbiddenException,
+  ConflictException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
@@ -50,9 +52,9 @@ type AnyPrice = {
 /** Chuỗi đăng nhập có "@" được hiểu là email, còn lại là tên đăng nhập. */
 export const isEmailLogin = (login: string) => login.includes('@');
 
-async function generateUniqueUsername(mgr: any, desiredRaw: string): Promise<string> {
-  const desired = slugifyUsername(desiredRaw || 'user');
-  let candidate = desired || 'user';
+async function generateUniqueUsername(mgr: EntityManager, desiredRaw: string): Promise<string> {
+  const desired = slugifyUsername(desiredRaw) || 'user';
+  let candidate = desired;
   let n = 0;
   const repo = mgr.getRepository(User);
 
@@ -148,8 +150,98 @@ export class UsersService {
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.role', 'role')
       .leftJoinAndSelect('role.permissions', 'permissions')
+      .addSelect(['user.password_hash', 'user.phoneNumber'])
       .where(`LOWER(${column}) = :value`, { value })
       .getOne();
+  }
+
+  private customerPhoneQuery(phone: string) {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .innerJoinAndSelect('user.role', 'role', 'role.name = :roleName', { roleName: 'CUSTOMER' })
+      .where('user.phoneNumber = :phone', { phone });
+  }
+
+  async findCustomerPhoneProfile(phone: string) {
+    return this.customerPhoneQuery(phone)
+      .leftJoin('user.profile_individual', 'profile')
+      .select('user.user_id', 'userId')
+      .addSelect('profile.full_name', 'fullName')
+      .getRawOne<{ userId: number; fullName: string | null }>();
+  }
+
+  async findByCustomerPhone(phone: string): Promise<User | null> {
+    return this.customerPhoneQuery(phone)
+      .leftJoinAndSelect('role.permissions', 'permissions')
+      .addSelect('user.password_hash')
+      .getOne();
+  }
+
+  private async assertPhoneRegistrationAvailable(phone: string, email: string) {
+    if (await this.usersRepository.existsBy({ phoneNumber: phone })) {
+      throw new ConflictException('Số điện thoại đã có tài khoản');
+    }
+    if (
+      await this.usersRepository.existsBy({
+        email: Raw((column) => `LOWER(${column}) = :email`, { email }),
+      })
+    ) {
+      throw new ConflictException('Email đã có tài khoản, vui lòng đăng nhập bằng email');
+    }
+  }
+
+  async createPhoneCustomer(data: {
+    phone: string;
+    fullName: string;
+    password: string;
+    email?: string;
+  }) {
+    const { phone, fullName, password } = data;
+    const email = data.email?.trim().toLowerCase() ?? `phone_${phone}@noemail.local`;
+    if (bcrypt.truncates(password)) {
+      throw new BadRequestException('Mật khẩu tối đa 72 byte');
+    }
+
+    await this.assertPhoneRegistrationAvailable(phone, email);
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    // A concurrent signup can claim the same username after generateUniqueUsername checks it.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        return await this.dataSource.transaction(async (mgr) => {
+          const role = await mgr.findOne(Role, {
+            where: { name: 'CUSTOMER' },
+            relations: { permissions: true },
+          });
+          if (!role) throw new InternalServerErrorException('Chưa cấu hình vai trò khách hàng');
+
+          const username = await generateUniqueUsername(mgr, fullName);
+          const user = await mgr.save(
+            mgr.create(User, {
+              username,
+              email,
+              phoneNumber: phone,
+              password_hash: passwordHash,
+              role,
+              customer_type: CustomerType.INDIVIDUAL,
+              emailVerified: false,
+            }),
+          );
+          await mgr.save(mgr.create(UserProfileIndividual, { user, full_name: fullName }));
+          return { user_id: user.user_id, email: user.email, role };
+        });
+      } catch (error) {
+        if (!(error instanceof QueryFailedError)) throw error;
+        const pgError = error.driverError as Error & { code?: string; constraint?: string };
+        if (pgError.code !== '23505') throw error;
+
+        // Recheck after rollback so a conflicting row committed by another request is visible.
+        await this.assertPhoneRegistrationAvailable(phone, email);
+        if (pgError.constraint !== 'users_username_lower_key') throw error;
+      }
+    }
+
+    throw new ConflictException('Không tạo được tên đăng nhập duy nhất, vui lòng thử lại');
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -626,7 +718,8 @@ export class UsersService {
       role: { id: role.id },
     });
 
-    return this.usersRepository.save(user);
+    const { password_hash, ...safeUser } = await this.usersRepository.save(user);
+    return safeUser;
   }
   async deleteUserByAdmin(userId: number, adminId: number) {
     if (userId === adminId) {

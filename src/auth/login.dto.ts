@@ -1,5 +1,5 @@
 import { IsOptional, IsString } from 'class-validator';
-/** Đăng nhập bằng email hoặc tên đăng nhập: gửi `email` (có thể là username) hoặc `username`. */
+/** Gửi email, username hoặc SĐT trong trường `email` hay `username`. */
 export class LoginDto {
   @IsOptional()
   @IsString()

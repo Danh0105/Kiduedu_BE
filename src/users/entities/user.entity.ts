@@ -39,7 +39,10 @@ export class User extends AuditEntity {
   @Column({ unique: true, length: 100 })
   email: string;
 
-  @Column({ length: 255 })
+  @Column({ name: 'phone_number', type: 'varchar', length: 20, nullable: true, select: false })
+  phoneNumber: string | null;
+
+  @Column({ length: 255, select: false })
   password_hash: string;
 
   @ManyToOne(() => Role, { eager: true, nullable: false })
