@@ -36,6 +36,7 @@ import { InventoryTransfer } from '../inventory-transfer/entities/inventory-tran
 import { InventoryTransferItem } from '../inventory-transfer/entities/inventory-transfer-item.entity';
 import { InventoryPlatformOrderAllocation } from './entities/inventory-platform-order-allocation.entity';
 import { DocumentNumberService } from '../common/document-number/document-number.service';
+import { OrderRealtimeSubscriber } from 'src/realtime/order-realtime.subscriber';
 import {
   describeIssue,
   describeReceipt,
@@ -73,6 +74,7 @@ export class InventoryPlatformService implements OnModuleInit {
     private readonly ops: InventoryPlatformOpsService,
     private readonly readModel: InventoryPlatformReadModelService,
     private readonly docNumbers: DocumentNumberService,
+    private readonly orderEvents: OrderRealtimeSubscriber,
   ) {}
 
   get enabled() {
@@ -148,6 +150,7 @@ export class InventoryPlatformService implements OnModuleInit {
         if (!order) throw new NotFoundException('Order not found');
         if (order.status === 'Confirmed') {
           await m.query(`UPDATE orders SET status = 'Shipping' WHERE order_id = $1`, [orderId]);
+          await this.orderEvents.queueStatus(m, orderId);
         }
         const lineVariants = (op.context.lineVariants as number[]) ?? [];
         const movements = (res?.movements ?? []) as PlatformMovement[];
@@ -186,6 +189,7 @@ export class InventoryPlatformService implements OnModuleInit {
         ]);
         if (order && order.status === 'Confirmed') {
           await m.query(`UPDATE orders SET status = 'Cancelled' WHERE order_id = $1`, [orderId]);
+          await this.orderEvents.queueStatus(m, orderId);
         }
         await m.delete(InventoryPlatformOrderAllocation, { orderId });
         return { orderId, status: 'Cancelled', documentNo: res?.document?.documentNo ?? null };
@@ -760,6 +764,7 @@ export class InventoryPlatformService implements OnModuleInit {
         }
       }
       await m.query(`UPDATE orders SET status = 'Confirmed' WHERE order_id = $1`, [orderId]);
+      await this.orderEvents.queueStatus(m, orderId);
       return {
         message: 'Xác nhận đơn hàng thành công (kho sẽ trừ khi chuyển sang Đang vận chuyển)',
         receiptId: null,
@@ -957,6 +962,7 @@ export class InventoryPlatformService implements OnModuleInit {
       if (!order || order.status !== from)
         throw new BadRequestException(`Không thể chuyển đơn từ ${order?.status} sang ${to}`);
       await m.query('UPDATE orders SET status = $1 WHERE order_id = $2', [to, orderId]);
+      await this.orderEvents.queueStatus(m, orderId);
     });
   }
 

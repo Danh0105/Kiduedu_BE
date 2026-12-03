@@ -9,6 +9,7 @@ import { MomoModule } from './momo/momo.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { CartModule } from './cart/cart.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { RealtimeModule } from './realtime/realtime.module';
 /* import { OrdersModule } from './orders/order.module';
  */ import { CategoriesModule } from './categories/category.module';
 import { ProductModule } from './products/product.module';
@@ -142,6 +143,7 @@ import { CustomersModule } from './customers/customers.module';
     /*     OrdersModule,
      */
     PromotionsModule,
+    RealtimeModule,
     CartModule,
     StatisticsModule,
     FeedbackModule,
