@@ -486,7 +486,9 @@ export class UsersService {
       relations: { product: true, prices: true },
     });
 
-    const foundVariantIds = new Set(variants.map((v) => v.productDetailId));
+    const foundVariantIds = new Set(
+      variants.filter((v) => !v.deletedAt).map((v) => v.productDetailId),
+    );
     const missing = variantIds.filter((id) => !foundVariantIds.has(id));
 
     if (missing.length > 0) {

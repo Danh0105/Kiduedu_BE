@@ -52,13 +52,10 @@ export class AddressDto {
   is_default?: boolean;
 }
 export class OrderItemInputDto {
-  @ValidateIf((o) => o.variantId !== null && o.variantId !== undefined)
+  /** SKU = product_detail_id (bắt buộc); product_id suy ra từ SKU. */
   @IsInt()
-  variantId?: number | null;
-
-  @ValidateIf((o) => o.productId !== null)
-  @IsInt()
-  productId?: number | null;
+  @Min(1)
+  variantId: number;
 
   @IsInt()
   @Min(1)

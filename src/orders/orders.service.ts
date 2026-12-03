@@ -43,6 +43,15 @@ export class OrdersService {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
     }
     await this.paymentMethods.assertEnabled(data.paymentMethod);
+    const skuIds = [...new Set(data.items.map((item) => Number(item.variantId)))];
+    const active: { product_detail_id: number }[] = await this.dataSource.query(
+      'SELECT product_detail_id FROM product_details WHERE product_detail_id = ANY($1) AND deleted_at IS NULL',
+      [skuIds],
+    );
+    const activeIds = new Set(active.map((row) => Number(row.product_detail_id)));
+    const invalid = skuIds.filter((id) => !activeIds.has(id));
+    if (invalid.length)
+      throw new BadRequestException(`SKU không tồn tại hoặc đã ngừng bán: ${invalid.join(', ')}`);
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(Order);

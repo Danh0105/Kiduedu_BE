@@ -238,6 +238,19 @@ export class ProductController {
     };
   }
   @Public()
+  /** Ô tìm SKU một bước cho nhập/xuất/chuyển kho, kiểm kho: ?q=iphone đỏ → danh sách product_detail. */
+  @Get('admin-inventory-skus')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.read')
+  async searchInventorySkus(@Query('q') q = '', @Query('limit') limit = 30, @Req() req) {
+    const data = await this.productService.searchSkus(
+      q,
+      Number(limit),
+      isStoreOwner(req.user) ? (actorId(req.user) ?? -1) : undefined,
+    );
+    return { success: true, statusCode: HttpStatus.OK, data };
+  }
+
   @Get(':id')
   async findOne(@Param('id') id: number) {
     const product = await this.productService.findOne(id);

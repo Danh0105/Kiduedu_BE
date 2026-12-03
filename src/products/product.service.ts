@@ -165,6 +165,66 @@ export class ProductService {
   findAllForAdminInventoryReceipt(page?: number, limit?: number, q?: string) {
     return this.list(page, limit, { q });
   }
+  /**
+   * Tìm thẳng SKU (product_detail) cho chứng từ kho: "iphone đỏ" → các SKU mà MỌI từ khoá đều có trong
+   * tên sản phẩm + tên SKU + mã vạch + giá trị thuộc tính (không phân biệt hoa thường, dấu).
+   */
+  async searchSkus(q = '', limit = 30, createdBy?: number) {
+    limit = Math.min(Math.max(Math.trunc(Number(limit)) || 30, 1), 50);
+    const terms = String(q ?? '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 8);
+    const params: unknown[] = [];
+    const where = terms.map((term) => {
+      params.push(`%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+      return `s.hay LIKE public.unaccent_imm(lower($${params.length}))`;
+    });
+    let owner = '';
+    if (createdBy !== undefined) {
+      params.push(createdBy);
+      owner = `AND p.created_by = $${params.length}`;
+    }
+    params.push(limit);
+    const rows: any[] = await this.ds.query(
+      `WITH s AS (
+        SELECT d.product_detail_id, d.product_id, d.name, d.barcode, d.tracking_type,
+               p.product_name, p.image, u.name AS unit_name,
+               public.unaccent_imm(lower(concat_ws(' ', p.product_name, d.name, d.barcode,
+                 (SELECT string_agg(concat_ws(' ', o.label, o.value, v.value_text,
+                          regexp_replace(v.value_number::text, '\\.?0+$', '')), ' ')
+                    FROM product_detail_attribute_values v
+                    LEFT JOIN attribute_options o ON o.option_id = v.option_id
+                   WHERE v.product_detail_id = d.product_detail_id)))) AS hay
+          FROM product_details d
+          JOIN products p ON p.product_id = d.product_id
+          LEFT JOIN product_units u ON u.unit_id = d.unit_id
+         WHERE d.deleted_at IS NULL ${owner}
+      )
+      SELECT s.product_detail_id, s.product_id, s.name, s.barcode, s.tracking_type,
+             s.product_name, s.image, s.unit_name,
+             COALESCE((SELECT json_agg(json_build_object('warehouseId', i.warehouse_id, 'stockQuantity', i.stock_quantity))
+                         FROM product_detail_inventory i WHERE i.product_detail_id = s.product_detail_id), '[]') AS inventory
+        FROM s
+       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+       ORDER BY s.product_name, s.name, s.product_detail_id
+       LIMIT $${params.length}`,
+      params,
+    );
+    return rows.map((r) => ({
+      productDetailId: r.product_detail_id,
+      variantId: r.product_detail_id,
+      productId: r.product_id,
+      productName: r.product_name,
+      variantName: r.name,
+      barcode: r.barcode,
+      trackingType: r.tracking_type,
+      unitName: r.unit_name,
+      image: r.image,
+      inventory: r.inventory,
+    }));
+  }
   async findOne(id: number) {
     const product = await this.repo.findOne({
       where: { productId: id },

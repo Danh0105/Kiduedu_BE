@@ -1,9 +1,10 @@
-import { IsInt, IsNumber, IsObject, IsOptional, Min, ValidateIf } from 'class-validator';
+import { IsInt, IsNumber, IsObject, IsOptional, Min } from 'class-validator';
 
 export class OrderItemInputDto {
-  @ValidateIf((o) => o.variantId !== null)
+  /** SKU = product_detail_id (bắt buộc). */
   @IsInt()
-  variantId?: number | null;
+  @Min(1)
+  variantId: number;
 
   @IsInt()
   @Min(1)
