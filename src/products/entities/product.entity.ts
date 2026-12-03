@@ -12,7 +12,6 @@ import { Category } from '../../categories/entities/category.entity';
 import type { ImageView } from 'src/images/images';
 import { ProductVariant } from './product-variant.entity';
 import { User } from 'src/users/entities/user.entity';
-import { PromotionApplicability } from 'src/promotions/entities/promotion-applicability.entity';
 import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity({ name: 'products' })
@@ -94,7 +93,4 @@ export class Product extends AuditEntity {
   @ManyToOne(() => User, (user) => user.products)
   @JoinColumn({ name: 'created_by' })
   creator?: Relation<User>;
-
-  @OneToMany(() => PromotionApplicability, (pa) => pa.product)
-  promotionApplicabilities: Relation<PromotionApplicability[]>;
 }

@@ -29,6 +29,7 @@ import { Role } from 'src/role/entities/role.entity';
 import { CreateUserAdminDto } from './dto/create-user-admin';
 import { Permission } from '../permission/entities/permission.entity';
 import { Promotion } from '../promotions/entities/promotion.entity';
+import { computeDiscount, PromotionLine } from '../promotions/promotion-rules';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 /* ================= Helpers ================= */
@@ -574,30 +575,18 @@ export class UsersService {
         throw new BadRequestException('Khuyến mãi không hợp lệ');
       }
 
-      const now = new Date();
-      if (now < promotion.startDate || now > promotion.endDate) {
-        throw new BadRequestException('Khuyến mãi đã hết hạn');
-      }
-
-      // 🎯 TÍNH GIẢM GIÁ
-      if (promotion.discountType === 'percentage') {
-        discountAmount = Math.floor((subtotal * Number(promotion.discountValue)) / 100);
-      } else {
-        discountAmount = Number(promotion.discountValue);
-      }
-
-      // Không cho giảm quá subtotal
-      discountAmount = Math.min(discountAmount, subtotal);
-
-      // 🎟️ VALIDATE VOUCHER
-      if (promotion.isVoucher) {
-        if (
-          promotion.usageLimit !== null &&
-          promotion.usageLimit !== undefined &&
-          promotion.usedCount >= promotion.usageLimit
-        ) {
-          throw new BadRequestException('Voucher đã hết lượt sử dụng');
-        }
+      // 🎯 Giảm trên các dòng khớp type + ref_id (SKU / sản phẩm / danh mục / cả đơn);
+      // kiểm tra hiệu lực, số lượt (quantity), đơn tối thiểu.
+      const lines: PromotionLine[] = itemsEntities.map((it) => ({
+        productDetailId: it.variant!.productDetailId,
+        productId: it.variant!.productId,
+        categoryId: it.variant!.product?.categoryId ?? null,
+        amount: Number(it.pricePerUnit) * Number(it.quantity),
+      }));
+      try {
+        discountAmount = computeDiscount(promotion, lines).discountAmount;
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
       }
     }
 
@@ -633,7 +622,7 @@ export class UsersService {
        7) UPDATE VOUCHER USAGE
     =============================== */
 
-    if (promotion?.isVoucher) {
+    if (promotion) {
       promotion.usedCount += 1;
       await mgr.save(promotion);
     }

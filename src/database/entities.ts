@@ -34,7 +34,6 @@ import { AttributeOption } from '../products/entities/attribute-option.entity';
 import { ProductDetailAttributeValue } from '../product-details/entities/product-detail-attribute-value.entity';
 import { ProductUnit } from '../product-units/product-unit.entity';
 import { Product } from '../products/entities/product.entity';
-import { PromotionApplicability } from '../promotions/entities/promotion-applicability.entity';
 import { PromotionBanner } from '../promotions/entities/promotion-banner.entity';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { Role } from '../role/entities/role.entity';
@@ -87,7 +86,6 @@ export const DATABASE_ENTITIES = [
   ProductDetailAttributeValue,
   ProductUnit,
   Product,
-  PromotionApplicability,
   PromotionBanner,
   Promotion,
   Role,
