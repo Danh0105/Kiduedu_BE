@@ -1,6 +1,18 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Patch,
+  Delete,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 
 import { WarehouseService } from './warehouse.service';
+import { WarehouseOverviewService } from './warehouse-overview.service';
+import type { OverviewQuery } from './warehouse-overview.service';
 import { Warehouse } from './warehouse.entity';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
@@ -9,7 +21,10 @@ import { Permissions } from 'src/auth/permissions.decorator';
 @UseGuards(JwtAuthGuard, PermissionGuard)
 @Controller('warehouses')
 export class WarehouseController {
-  constructor(private readonly warehouseService: WarehouseService) {}
+  constructor(
+    private readonly warehouseService: WarehouseService,
+    private readonly overviewService: WarehouseOverviewService,
+  ) {}
 
   @Post()
   @Permissions('inventory.create')
@@ -21,6 +36,13 @@ export class WarehouseController {
   @Permissions('inventory.read')
   findAll() {
     return this.warehouseService.findAll();
+  }
+
+  /** Tổng quan kho: số dư, biến động, cảnh báo. Khai báo trước ':id'. */
+  @Get('overview')
+  @Permissions('inventory.read')
+  overview(@Query() q: OverviewQuery) {
+    return this.overviewService.overview(q);
   }
 
   @Get(':id')
