@@ -49,6 +49,8 @@ export interface DetailInput {
   requireExpiry?: boolean | string;
   lowStockThreshold?: number | string | null;
   attributes?: AttrInput[];
+  /** true = kết thúc giá khuyến mãi đang/sắp áp dụng (trước khi thêm prices mới). */
+  endPromo?: boolean | string;
   prices?: {
     price: number | string;
     priceType?: string;
@@ -202,6 +204,8 @@ export class ProductDetailsService {
 
       await m.save(detail);
       if (rows) await this.replaceValues(m, detail.productDetailId, rows);
+      if (input.endPromo === true || input.endPromo === 'true')
+        await this.endPromo(m, detail.productDetailId);
       if (input.prices !== undefined) await this.addPrices(m, detail.productDetailId, input.prices);
       touched.push(detail.productDetailId);
     }
@@ -287,6 +291,10 @@ export class ProductDetailsService {
     }
   }
 
+  /**
+   * Thêm giá mới (giữ lịch sử). Giá cũ cùng loại đang mở tại thời điểm giá mới bắt đầu được đóng
+   * (end_at = start_at mới), để luôn chỉ có một giá hiệu lực mỗi loại.
+   */
   private async addPrices(m: EntityManager, detailId: number, prices: DetailInput['prices']) {
     if (!Array.isArray(prices)) throw new BadRequestException('prices phải là mảng');
     for (const price of prices) {
@@ -294,17 +302,41 @@ export class ProductDetailsService {
       const type = price?.priceType ?? 'base';
       if (!Number.isFinite(value) || value < 0 || !['base', 'promo'].includes(type))
         throw new BadRequestException('Giá bán không hợp lệ');
+      const startAt = price.startAt ? new Date(price.startAt) : new Date();
+      const endAt = price.endAt ? new Date(price.endAt) : null;
+      if (Number.isNaN(startAt.getTime()) || (endAt && Number.isNaN(endAt.getTime())))
+        throw new BadRequestException('Thời gian áp dụng giá không hợp lệ');
+      if (endAt && endAt <= startAt)
+        throw new BadRequestException('Thời gian kết thúc phải sau thời gian bắt đầu');
+      await m
+        .createQueryBuilder()
+        .update(ProductDetailPrice)
+        .set({ endAt: startAt })
+        .where('product_detail_id = :detailId AND price_type = :type', { detailId, type })
+        .andWhere('start_at < :startAt AND (end_at IS NULL OR end_at > :startAt)', { startAt })
+        .execute();
       await m.save(
         m.create(ProductDetailPrice, {
           productDetailId: detailId,
           price: value,
           priceType: type,
           currencyCode: price.currencyCode ?? 'VND',
-          startAt: price.startAt ? new Date(price.startAt) : new Date(),
-          endAt: price.endAt ? new Date(price.endAt) : null,
+          startAt,
+          endAt,
         }),
       );
     }
+  }
+
+  /** Kết thúc khuyến mãi: KM đang chạy đóng ngay, KM hẹn trước bị huỷ (end_at = start_at). */
+  private async endPromo(m: EntityManager, detailId: number) {
+    await m
+      .createQueryBuilder()
+      .update(ProductDetailPrice)
+      .set({ endAt: () => 'GREATEST(start_at, NOW())' })
+      .where("product_detail_id = :detailId AND price_type = 'promo'", { detailId })
+      .andWhere('(end_at IS NULL OR end_at > NOW())')
+      .execute();
   }
 
   /** Hai product detail (chưa xoá) cùng sản phẩm không được trùng tổ hợp trục biến thể. */
