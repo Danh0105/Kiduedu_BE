@@ -9,7 +9,7 @@
 BEGIN;
 
 /* ---------- 1. Xoá dữ liệu đơn hàng và khách hàng ---------- */
-TRUNCATE public.order_items, public.orders, public.addresses, public.customer_address,
+TRUNCATE public.payments, public.order_items, public.orders, public.addresses, public.customer_address,
   public.inventory_platform_order_allocations;
 
 CREATE TEMP TABLE wipe_customer_users ON COMMIT DROP AS
