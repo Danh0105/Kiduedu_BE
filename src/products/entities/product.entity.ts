@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 import { Category } from '../../categories/entities/category.entity';
 import type { ImageView } from 'src/images/images';
+import type { TagView } from 'src/tags/product-tags';
 import { ProductVariant } from './product-variant.entity';
 import { User } from 'src/users/entities/user.entity';
 import { AuditEntity } from 'src/common/entities/base.entity';
@@ -84,6 +85,9 @@ export class Product extends AuditEntity {
 
   /** 🖼️ Ảnh sản phẩm: bảng images (ref_id = product_id), service tự gắn. Không phải cột DB. */
   images?: ImageView[];
+
+  /** Tag Highlight (bảng product_tags), service tự gắn. Không phải cột DB. */
+  tags?: TagView[];
 
   /** 📦 Biến thể (nếu còn dùng: chỉ chứa thông tin thương mại như SKU/giá/tồn kho) */
   @OneToMany(() => ProductVariant, (v) => v.product, { cascade: true })

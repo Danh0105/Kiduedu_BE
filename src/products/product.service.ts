@@ -9,6 +9,7 @@ import { AuthUser, actorId, assertOwnerOrAdmin } from '../common/auth/ownership'
 import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
 import { sellPricesOnly } from 'src/product-details/price-types';
+import { loadProductTags, parseTagNames, setProductTags } from '../tags/product-tags';
 
 /** ref_table của ảnh sản phẩm trong bảng images. */
 const PRODUCT_IMAGE_TABLE = 'products';
@@ -53,14 +54,15 @@ export class ProductService {
       throw new BadRequestException('Invalid pagination');
     return { page, limit };
   }
-  /** Gắn ảnh (bảng images, ref_id = product_id) vào sản phẩm; ảnh đầu = ảnh chính. */
+  /** Gắn ảnh (bảng images, ref_id = product_id) và tag Highlight vào sản phẩm; ảnh đầu = ảnh chính. */
   private async attachImages(products: Product[]) {
-    const map = await loadImages(
-      this.ds.manager,
-      PRODUCT_IMAGE_TABLE,
-      products.map((p) => p.productId),
-    );
+    const ids = products.map((p) => p.productId);
+    const [map, tags] = await Promise.all([
+      loadImages(this.ds.manager, PRODUCT_IMAGE_TABLE, ids),
+      loadProductTags(this.ds.manager, ids),
+    ]);
     for (const p of products) {
+      p.tags = tags.get(p.productId) ?? [];
       const list = map.get(p.productId) ?? [];
       const avatar = p.image ?? list[0]?.imageUrl;
       p.images = list.map((img) => ({ ...img, isPrimary: img.imageUrl === avatar }));
@@ -301,6 +303,7 @@ export class ProductService {
     fields.slug ??= slugify(fields.productName, { lower: true, strict: true, locale: 'vi' });
     const creator = actorId(user);
     if (creator) Object.assign(fields, { createdBy: creator, updatedBy: creator });
+    const tagNames = parseTagNames(body.tags);
     let touched: number[] = [];
     const created = await this.ds.transaction(async (manager) => {
       const product = await manager.save(manager.create(Product, fields));
@@ -311,6 +314,7 @@ export class ProductService {
       const avatar = urls[images.findIndex((i) => i.isPrimary)] ?? urls[0];
       if (avatar)
         await manager.update(Product, { productId: product.productId }, { image: avatar });
+      if (tagNames) await setProductTags(manager, product.productId, tagNames, creator);
       touched = await this.details.saveDetails(
         manager,
         product,
@@ -330,6 +334,7 @@ export class ProductService {
   ) {
     const user = req?.user ?? null;
     let touched: number[] = [];
+    const tagNames = parseTagNames(body.tags);
     await this.ds.transaction(async (manager) => {
       const product = await manager.findOne(Product, { where: { productId: id } });
       if (!product) throw new NotFoundException('Product not found');
@@ -341,6 +346,7 @@ export class ProductService {
       manager.merge(Product, product, this.productFields(body, product.status));
       await manager.save(product);
       await this.updateImages(manager, product, body, files, actorId(user));
+      if (tagNames) await setProductTags(manager, id, tagNames, actorId(user));
       const detailInputs = body.variants ?? body.details;
       if (detailInputs)
         touched = await this.details.saveDetails(manager, product, detailInputs, user);
@@ -501,6 +507,7 @@ export class ProductService {
         slug: product.slug,
         status: product.status,
         imageUrl: product.image ?? product.images?.[0]?.imageUrl ?? null,
+        tags: product.tags ?? [],
         basePrice: Number.isFinite(base) ? base : null,
         finalPrice: Number.isFinite(final) ? final : null,
       };
