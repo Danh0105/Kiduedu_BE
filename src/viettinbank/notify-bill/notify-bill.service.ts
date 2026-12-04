@@ -33,7 +33,7 @@ export class NotifyBillService {
     }
 
     const orderId = Number(dto.custCode.slice(PREFIX.length));
-    const order = await this.orderRepo.findOne({ where: { orderId } });
+    const order = await this.orderRepo.findOne({ where: { id: orderId } });
 
     if (!order) {
       return this.buildResponse(dto, '03', 'Order không tồn tại');

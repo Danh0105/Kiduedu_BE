@@ -69,9 +69,7 @@ export class DocumentNumberService {
     if (type !== 'ORDER')
       return { referenceType: type, referenceNo: no.slice(0, 100), orderId: null };
     const orderId = parseOrderRef(no);
-    const [order] = orderId
-      ? await db.query('SELECT order_id FROM orders WHERE order_id = $1', [orderId])
-      : [];
+    const [order] = orderId ? await db.query('SELECT id FROM orders WHERE id = $1', [orderId]) : [];
     if (!order) throw new BadRequestException(`Không tìm thấy đơn hàng ${no}`);
     return { referenceType: 'ORDER', referenceNo: orderCode(orderId!), orderId };
   }

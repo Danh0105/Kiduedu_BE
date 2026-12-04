@@ -4,6 +4,7 @@ import {
   eligibleAmount,
   PromotionLike,
   PromotionLine,
+  allocateDiscount,
 } from './promotion-rules';
 
 const lines: PromotionLine[] = [
@@ -57,5 +58,38 @@ describe('promotion rules', () => {
     expect(() => computeDiscount({ ...base, type: 'PRODUCT', refId: 99 }, lines, now)).toThrow(
       'không áp dụng',
     );
+  });
+});
+
+describe('allocateDiscount', () => {
+  const line = (productDetailId: number, amount: number) => ({
+    productDetailId,
+    productId: productDetailId * 10,
+    categoryId: 1,
+    amount,
+  });
+
+  it('splits an order discount across all lines by amount and keeps the exact total', () => {
+    const parts = allocateDiscount(
+      { type: 'ORDER', refId: null },
+      [line(1, 100_000), line(2, 200_000), line(3, 33_333)],
+      10_001,
+    );
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(10_001);
+    expect(parts[0]).toBe(Math.floor((10_001 * 100_000) / 333_333));
+  });
+
+  it('gives the discount only to matching lines', () => {
+    expect(
+      allocateDiscount(
+        { type: 'PRODUCT_DETAIL', refId: 2 },
+        [line(1, 100_000), line(2, 50_000)],
+        5_000,
+      ),
+    ).toEqual([0, 5_000]);
+  });
+
+  it('returns zeros when nothing is discounted', () => {
+    expect(allocateDiscount({ type: 'ORDER', refId: null }, [line(1, 100)], 0)).toEqual([0]);
   });
 });

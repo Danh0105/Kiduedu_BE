@@ -5,6 +5,9 @@ import { Order } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { OrdersService } from './orders.service';
 import { OrdersController } from './orders.controller';
+import { CheckoutService } from './checkout.service';
+import { CustomersModule } from 'src/customers/customers.module';
+import { EmailQueueModule } from 'src/email/email.queue.module';
 
 import { ProductModule } from 'src/products/product.module';
 import { AdminActivityModule } from 'src/admin/admin-activity.module';
@@ -18,6 +21,8 @@ import { PaymentMethodsModule } from 'src/payment-methods/payment-methods.module
 @Module({
   imports: [
     CustomerAddressModule,
+    CustomersModule,
+    EmailQueueModule,
     TypeOrmModule.forFeature([
       Order,
       OrderItem,
@@ -33,7 +38,7 @@ import { PaymentMethodsModule } from 'src/payment-methods/payment-methods.module
   ],
 
   controllers: [OrdersController],
-  providers: [OrdersService],
-  exports: [OrdersService],
+  providers: [OrdersService, CheckoutService],
+  exports: [OrdersService, CheckoutService],
 })
 export class OrdersModule {}

@@ -69,7 +69,7 @@ export class InqBillService {
     const PREFIX = '1KDEPFZ';
     const orderId = data.custCode.replace(PREFIX, '');
     const order = await this.orderRepo.findOne({
-      where: { orderId: Number(orderId) },
+      where: { id: Number(orderId) },
     });
 
     if (!order) {

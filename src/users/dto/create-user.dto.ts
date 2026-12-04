@@ -1,27 +1,7 @@
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsObject,
-  IsString,
-  IsEnum,
-  IsArray,
-  ValidateNested,
-  IsNumber,
-  Min,
-  Max,
-  IsInt,
-  ValidateIf,
-} from 'class-validator';
-import { Type } from 'class-transformer';
-import { CustomerType } from '../entities/user.entity';
+import { IsEnum, IsInt, IsOptional, IsString } from 'class-validator';
+import { CheckoutDto } from 'src/orders/dto/checkout.dto';
 
-export enum PaymentMethod {
-  MOMO = 'momo',
-  COD = 'cod',
-  BANK = 'vnpay',
-  VIETQR = 'vietqr',
-}
+export { AddressDto, PaymentMethod } from 'src/orders/dto/checkout.dto';
 
 export enum PaymentStatus {
   PENDING = 'Pending',
@@ -29,114 +9,24 @@ export enum PaymentStatus {
   FAILED = 'FAILED',
 }
 
-export class AddressDto {
-  @IsString()
-  full_name: string;
-
-  @IsString()
-  phone_number: string;
-
-  @IsString()
-  street: string;
-
-  @IsString()
-  ward: string;
-
-  @IsString()
-  district: string;
-
-  @IsString()
-  city: string;
-
-  @IsOptional()
-  is_default?: boolean;
-}
-export class OrderItemInputDto {
-  /** SKU = product_detail_id (bắt buộc); product_id suy ra từ SKU. */
-  @IsInt()
-  @Min(1)
-  variantId: number;
-
-  @IsInt()
-  @Min(1)
-  quantity: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  pricePerUnit?: number;
-}
-
-export class CreateUserDto {
+/**
+ * Body của /users/register*, /auth/register (thực chất là đặt hàng). Các trường cũ FE còn gửi
+ * được chấp nhận nhưng bỏ qua.
+ */
+export class CreateUserDto extends CheckoutDto {
   @IsOptional()
   @IsInt()
   id?: number;
 
-  @IsString()
-  @IsNotEmpty()
-  username?: string;
-
   @IsOptional()
   @IsString()
   password?: string;
-
-  @IsEmail()
-  email: string;
 
   @IsOptional()
   @IsString()
   role?: string;
 
   @IsOptional()
-  @IsEnum(CustomerType)
-  customerType?: CustomerType;
-
-  @IsOptional()
-  @IsString()
-  companyName?: string;
-
-  @IsOptional()
-  @IsString()
-  taxId?: string;
-
-  @IsOptional()
-  @IsString()
-  businessEmail?: string;
-
-  @IsOptional()
-  @IsString()
-  fullName?: string;
-
-  @IsOptional()
-  @IsString()
-  dateOfBirth?: string;
-
-  @IsOptional()
-  @IsObject()
-  @ValidateNested()
-  @Type(() => AddressDto)
-  address?: AddressDto;
-
-  @ValidateIf((_, value) => value !== undefined)
-  @IsInt()
-  @Min(1)
-  @Max(2_147_483_647)
-  customerAddressId?: number;
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => OrderItemInputDto)
-  items: OrderItemInputDto[];
-
-  @IsEnum(PaymentMethod)
-  paymentMethod: PaymentMethod;
-
-  @IsOptional()
   @IsEnum(PaymentStatus)
   paymentStatus?: PaymentStatus;
-
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  promotionId?: number;
 }

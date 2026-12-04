@@ -1,9 +1,8 @@
-import type { Relation } from 'typeorm';
 // address.entity.ts
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from 'typeorm';
-import { User } from './user.entity';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 import { AuditEntity } from 'src/common/entities/base.entity';
 
+/** Bản chụp địa chỉ giao hàng của một đơn (orders.shipping_address_id). Không sửa sau khi tạo. */
 @Entity('addresses')
 export class Address extends AuditEntity {
   @PrimaryGeneratedColumn({ name: 'address_id' })
@@ -29,9 +28,4 @@ export class Address extends AuditEntity {
 
   @Column({ name: 'is_default', type: 'boolean', default: false })
   is_default: boolean;
-
-  // cột userUserId trong DB
-  @ManyToOne(() => User, (u) => u.addresses)
-  @JoinColumn({ name: 'userUserId' })
-  user: Relation<User>;
 }

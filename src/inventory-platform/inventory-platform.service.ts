@@ -21,13 +21,7 @@ import {
 } from './inventory-platform-read-model.service';
 import { InventoryPlatformOp } from './entities/inventory-platform-op.entity';
 import { insufficientStock, InsufficientLine, inventoryPending } from './platform-errors';
-import {
-  buildHistory,
-  money,
-  PlatformMovement,
-  qty,
-  weightedCostByLine,
-} from './inventory-platform.mappers';
+import { buildHistory, money, PlatformMovement, qty } from './inventory-platform.mappers';
 import { InventoryReceipt } from '../inventory-receipt/entities/inventory-receipt.entity';
 import { InventoryReceiptItem } from '../inventory-receipt/entities/inventory-receipt-item.entity';
 import { InventoryIssue } from '../inventory-issues/entities/inventory-issue.entity';
@@ -144,39 +138,15 @@ export class InventoryPlatformService implements OnModuleInit {
     this.ops.register('order_ship', {
       finalize: async (m, op, res) => {
         const orderId = Number(op.localRef);
-        const [order] = await m.query('SELECT status FROM orders WHERE order_id = $1 FOR UPDATE', [
+        const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
           orderId,
         ]);
         if (!order) throw new NotFoundException('Order not found');
         if (order.status === 'Confirmed') {
-          await m.query(`UPDATE orders SET status = 'Shipping' WHERE order_id = $1`, [orderId]);
+          await m.query(`UPDATE orders SET status = 'Shipping' WHERE id = $1`, [orderId]);
           await this.orderEvents.queueStatus(m, orderId);
         }
-        const lineVariants = (op.context.lineVariants as number[]) ?? [];
-        const movements = (res?.movements ?? []) as PlatformMovement[];
-        const costs = await this.links.batchCosts(
-          movements.map((mv) => mv.batchId ?? '').filter(Boolean),
-        );
-        const byLine = weightedCostByLine(movements, (b) => costs.get(b));
-        const perVariant = new Map<number, { qty: number; cost: number; known: boolean }>();
-        for (const mv of movements) {
-          const v = lineVariants[(mv.lineNo ?? 0) - 1];
-          const c = byLine.get(mv.lineNo ?? 0);
-          if (v == null) continue;
-          const cur = perVariant.get(v) ?? { qty: 0, cost: 0, known: true };
-          const q = Math.abs(Number(mv.quantity));
-          cur.qty += q;
-          if (c == null) cur.known = false;
-          else cur.cost += c * q;
-          perVariant.set(v, cur);
-        }
-        for (const [variantId, v] of perVariant) {
-          if (!v.known || !v.qty) continue;
-          await m.query(
-            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND product_detail_id = $3',
-            [Math.round((v.cost / v.qty) * 100) / 100, orderId, variantId],
-          );
-        }
+        // Giá vốn không lưu ở order_items; báo cáo lợi nhuận lấy giá 'cost' trong product_detail_prices.
         return { orderId, status: 'Shipping', documentNo: res?.document?.documentNo ?? null };
       },
       afterCommit: refresh,
@@ -184,11 +154,11 @@ export class InventoryPlatformService implements OnModuleInit {
     this.ops.register('order_return', {
       finalize: async (m, op, res) => {
         const orderId = Number(op.localRef);
-        const [order] = await m.query('SELECT status FROM orders WHERE order_id = $1 FOR UPDATE', [
+        const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
           orderId,
         ]);
         if (order && order.status === 'Confirmed') {
-          await m.query(`UPDATE orders SET status = 'Cancelled' WHERE order_id = $1`, [orderId]);
+          await m.query(`UPDATE orders SET status = 'Cancelled' WHERE id = $1`, [orderId]);
           await this.orderEvents.queueStatus(m, orderId);
         }
         await m.delete(InventoryPlatformOrderAllocation, { orderId });
@@ -715,10 +685,9 @@ export class InventoryPlatformService implements OnModuleInit {
     if (short.length) throw insufficientStock(short, 'Lô đã chọn không đủ tồn');
 
     return this.dataSource.transaction(async (m) => {
-      const [order] = await m.query(
-        'SELECT order_id, status FROM orders WHERE order_id = $1 FOR UPDATE',
-        [orderId],
-      );
+      const [order] = await m.query('SELECT id, status FROM orders WHERE id = $1 FOR UPDATE', [
+        orderId,
+      ]);
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status !== 'Pending') throw new BadRequestException('Đơn đã xử lý');
       const lines: { variant_id: number; quantity: number }[] = await m.query(
@@ -754,16 +723,7 @@ export class InventoryPlatformService implements OnModuleInit {
           }),
         );
       }
-      for (const [variantId] of requested) {
-        const lineCosts = chosen.filter((c) => c.variantId === variantId && c.unitCost != null);
-        if (lineCosts.length) {
-          await m.query(
-            'UPDATE order_items SET cost_price = $1 WHERE order_id = $2 AND product_detail_id = $3',
-            [lineCosts[0].unitCost, orderId, variantId],
-          );
-        }
-      }
-      await m.query(`UPDATE orders SET status = 'Confirmed' WHERE order_id = $1`, [orderId]);
+      await m.query(`UPDATE orders SET status = 'Confirmed' WHERE id = $1`, [orderId]);
       await this.orderEvents.queueStatus(m, orderId);
       return {
         message: 'Xác nhận đơn hàng thành công (kho sẽ trừ khi chuyển sang Đang vận chuyển)',
@@ -814,7 +774,7 @@ export class InventoryPlatformService implements OnModuleInit {
     if (existing?.status === 'POSTED') return;
 
     const items: { variant_id: number; quantity: number }[] = await this.dataSource.query(
-      'SELECT product_detail_id AS variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY order_item_id',
+      'SELECT product_detail_id AS variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY id',
       [orderId],
     );
     if (!items.length || items.some((i) => !i.variant_id))
@@ -871,7 +831,7 @@ export class InventoryPlatformService implements OnModuleInit {
       })),
     };
     const opId = await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE order_id = $1 FOR UPDATE', [
+      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
         orderId,
       ]);
       if (!order) throw new NotFoundException('Order not found');
@@ -930,7 +890,7 @@ export class InventoryPlatformService implements OnModuleInit {
       })),
     };
     const opId = await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE order_id = $1 FOR UPDATE', [
+      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
         orderId,
       ]);
       if (!order || order.status !== 'Confirmed')
@@ -956,12 +916,12 @@ export class InventoryPlatformService implements OnModuleInit {
 
   private async plainStatus(orderId: number, from: string, to: string) {
     await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE order_id = $1 FOR UPDATE', [
+      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
         orderId,
       ]);
       if (!order || order.status !== from)
         throw new BadRequestException(`Không thể chuyển đơn từ ${order?.status} sang ${to}`);
-      await m.query('UPDATE orders SET status = $1 WHERE order_id = $2', [to, orderId]);
+      await m.query('UPDATE orders SET status = $1 WHERE id = $2', [to, orderId]);
       await this.orderEvents.queueStatus(m, orderId);
     });
   }

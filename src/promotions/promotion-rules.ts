@@ -72,6 +72,30 @@ export function unusableReason(promo: PromotionLike, orderTotal: number, now = n
   return null;
 }
 
+/**
+ * Chia số tiền giảm cho các dòng được áp dụng theo tỉ lệ thành tiền; dòng áp dụng cuối nhận phần dư
+ * để tổng khớp đúng discount. Dòng không áp dụng nhận 0.
+ */
+export function allocateDiscount(
+  promo: Pick<PromotionLike, 'type' | 'refId'>,
+  lines: PromotionLine[],
+  discount: number,
+): number[] {
+  const eligible = lines.map((line) => lineMatches(promo, line));
+  const base = lines.reduce((sum, line, i) => sum + (eligible[i] ? line.amount : 0), 0);
+  const last = eligible.lastIndexOf(true);
+  if (discount <= 0 || base <= 0 || last < 0) return lines.map(() => 0);
+
+  let given = 0;
+  return lines.map((line, i) => {
+    if (!eligible[i]) return 0;
+    if (i === last) return discount - given;
+    const share = Math.floor((discount * line.amount) / base);
+    given += share;
+    return share;
+  });
+}
+
 /** Tính giảm giá cho một đơn; ném lỗi (message tiếng Việt) nếu không áp dụng được. */
 export function computeDiscount(promo: PromotionLike, lines: PromotionLine[], now = new Date()) {
   const orderTotal = lines.reduce((sum, line) => sum + line.amount, 0);

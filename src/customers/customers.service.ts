@@ -1,16 +1,27 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { orderCode } from 'src/common/document-number/document-rules';
+import { maskName } from 'src/common/mask-name';
+import { normalizeVnPhone } from 'src/common/normalize-vn-phone';
 import { OrderStatus } from 'src/orders/order-status.enum';
-import type { CustomerType } from 'src/users/entities/user.entity';
 import type { Order } from 'src/orders/entities/order.entity';
+import { User } from 'src/users/entities/user.entity';
+import { CustomerAddress } from 'src/customer-address/entities/customer-address.entity';
+import { Customer, CustomerSource, CustomerType } from './entities/customer.entity';
 import type { CustomersQueryDto } from './customers-query.dto';
 
 export interface CustomerSummary {
-  userId: number;
-  username: string;
+  customerId: number;
+  userId: number | null;
+  hasAccount: boolean;
+  username: string | null;
   fullName: string;
-  email: string;
+  email: string | null;
   phoneNumber: string | null;
   customerType: CustomerType;
   companyName: string | null;
@@ -24,7 +35,11 @@ export interface CustomerSummary {
 
 interface CustomerDetail extends CustomerSummary {
   profileIndividual: { fullName: string; dateOfBirth: string | null } | null;
-  profileBusiness: { companyName: string; taxId: string; email: string } | null;
+  profileBusiness: {
+    companyName: string | null;
+    taxId: string | null;
+    email: string | null;
+  } | null;
   addresses: {
     addressId: number;
     label: string | null;
@@ -37,6 +52,7 @@ interface CustomerDetail extends CustomerSummary {
     isDefault: boolean;
   }[];
   recentOrders: {
+    id: number;
     orderId: number;
     status: string;
     paymentStatus: Order['paymentStatus'];
@@ -45,24 +61,37 @@ interface CustomerDetail extends CustomerSummary {
   }[];
 }
 
+/** Thông tin khách nhận được lúc checkout / đăng ký. */
+export interface CustomerInput {
+  phone: string;
+  fullName?: string | null;
+  email?: string | null;
+  customerType?: CustomerType;
+  dateOfBirth?: string | null;
+  companyName?: string | null;
+  taxId?: string | null;
+  invoiceEmail?: string | null;
+  source?: CustomerSource;
+}
+
 const CUSTOMER_COLUMNS = `
-  u.user_id AS "userId",
+  c.id AS "customerId",
+  c.user_id AS "userId",
+  (c.user_id IS NOT NULL) AS "hasAccount",
   u.username,
-  COALESCE(CASE WHEN trim(i.full_name) <> '' THEN i.full_name END, NULLIF(d.full_name, ''), u.username) AS "fullName",
-  u.email,
-  u.customer_type AS "customerType",
-  b.company_name AS "companyName",
-  b.tax_id AS "taxId",
-  u.email_verified AS "emailVerified",
-  u.created_at AS "createdAt"
+  c.full_name AS "fullName",
+  COALESCE(c.email, u.email) AS email,
+  c.phone AS "phoneNumber",
+  c.customer_type AS "customerType",
+  c.company_name AS "companyName",
+  c.tax_id AS "taxId",
+  COALESCE(u.email_verified, false) AS "emailVerified",
+  c.created_at AS "createdAt"
 `;
 
 const CUSTOMER_JOINS = `
-  FROM users u
-  JOIN roles r ON r.id = u.role_id AND r.name = 'CUSTOMER'
-  LEFT JOIN user_profile_individual i ON i.user_id = u.user_id
-  LEFT JOIN user_profile_business b ON b.user_id = u.user_id
-  LEFT JOIN customer_address d ON d.user_id = u.user_id AND d.is_default
+  FROM customers c
+  LEFT JOIN users u ON u.user_id = c.user_id
 `;
 
 const ORDER_METRICS = `
@@ -71,11 +100,27 @@ const ORDER_METRICS = `
   MAX(o.order_date) AS "lastOrderAt"
 `;
 
+/** Email giả do FE cũ sinh cho khách không nhập email — không lưu. */
+const isPlaceholderEmail = (email?: string | null) => !email || /@noemail\.local$/i.test(email);
+
+const clean = (value?: string | null) => {
+  const text = value?.trim();
+  return text ? text : null;
+};
+
 @Injectable()
 export class CustomersService {
   constructor(private readonly db: DataSource) {}
 
-  async list({ keyword, customerType, page, limit: requestedLimit }: CustomersQueryDto) {
+  /* ================= ADMIN ================= */
+
+  async list({
+    keyword,
+    customerType,
+    hasAccount,
+    page,
+    limit: requestedLimit,
+  }: CustomersQueryDto) {
     const limit = Math.min(requestedLimit, 100);
     const search = keyword?.trim();
     const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null;
@@ -87,45 +132,46 @@ export class CustomersService {
         SELECT ${CUSTOMER_COLUMNS}
         ${CUSTOMER_JOINS}
         WHERE ($2::text IS NULL OR (
-          u.username ILIKE $2 OR u.email ILIKE $2 OR i.full_name ILIKE $2
-          OR b.company_name ILIKE $2 OR b.email ILIKE $2
-          OR (NULLIF(trim(i.full_name), '') IS NULL AND d.full_name ILIKE $2)
-          OR d.phone_number ILIKE $2
+          c.full_name ILIKE $2 OR c.phone ILIKE $2 OR c.email ILIKE $2
+          OR c.company_name ILIKE $2 OR c.tax_id ILIKE $2
+          OR u.username ILIKE $2 OR u.email ILIKE $2
           OR EXISTS (
-            SELECT 1 FROM addresses a
-            WHERE a."userUserId" = u.user_id AND a.phone_number ILIKE $2
+            SELECT 1 FROM customer_address a
+            WHERE a.customer_id = c.id AND a.phone_number ILIKE $2
           )
         ))
-        AND ($3::users_customer_type_enum IS NULL OR u.customer_type = $3)
+        AND ($3::customers_customer_type_enum IS NULL OR c.customer_type = $3)
+        AND ($4::boolean IS NULL OR (c.user_id IS NOT NULL) = $4)
       ), customer_page AS (
         SELECT * FROM matched
-        ORDER BY "createdAt" DESC, "userId" DESC
-        LIMIT $4 OFFSET $5
+        ORDER BY "createdAt" DESC, "customerId" DESC
+        LIMIT $5 OFFSET $6
       ), order_stats AS (
-        SELECT o.user_id, ${ORDER_METRICS}
+        SELECT o.customer_id, ${ORDER_METRICS}
         FROM orders o
-        JOIN customer_page p ON p."userId" = o.user_id
-        GROUP BY o.user_id
+        JOIN customer_page p ON p."customerId" = o.customer_id
+        GROUP BY o.customer_id
       )
       SELECT (SELECT COUNT(*) FROM matched) AS "totalItems",
         COALESCE((
-          SELECT json_agg(summary ORDER BY summary."createdAt" DESC, summary."userId" DESC)
+          SELECT json_agg(summary ORDER BY summary."createdAt" DESC, summary."customerId" DESC)
           FROM (
-            SELECT p.*, COALESCE(d.phone_number, (
-              SELECT a.phone_number FROM addresses a
-              WHERE a."userUserId" = p."userId"
-              ORDER BY a.is_default DESC, a.address_id DESC
-              LIMIT 1
-            )) AS "phoneNumber",
-            COALESCE(s."orderCount", 0) AS "orderCount",
-            COALESCE(s."totalSpent", 0) AS "totalSpent",
-            s."lastOrderAt"
+            SELECT p.*,
+              COALESCE(s."orderCount", 0) AS "orderCount",
+              COALESCE(s."totalSpent", 0) AS "totalSpent",
+              s."lastOrderAt"
             FROM customer_page p
-            LEFT JOIN order_stats s ON s.user_id = p."userId"
-            LEFT JOIN customer_address d ON d.user_id = p."userId" AND d.is_default
+            LEFT JOIN order_stats s ON s.customer_id = p."customerId"
           ) summary
         ), '[]'::json) AS data`,
-      [OrderStatus.Cancelled, pattern, customerType ?? null, limit, (page - 1) * limit],
+      [
+        OrderStatus.Cancelled,
+        pattern,
+        customerType ?? null,
+        hasAccount ?? null,
+        limit,
+        (page - 1) * limit,
+      ],
     );
 
     const totalItems = Number(count);
@@ -141,28 +187,27 @@ export class CustomersService {
       `SELECT row_to_json(detail) AS detail
       FROM (
         SELECT ${CUSTOMER_COLUMNS}, stats.*,
-          CASE WHEN i.user_id IS NOT NULL THEN
-            json_build_object('fullName', i.full_name, 'dateOfBirth', i.date_of_birth)
+          CASE WHEN c.customer_type = 'individual' THEN
+            json_build_object('fullName', c.full_name, 'dateOfBirth', c.date_of_birth)
           END AS "profileIndividual",
-          CASE WHEN b.user_id IS NOT NULL THEN
-            json_build_object('companyName', b.company_name, 'taxId', b.tax_id, 'email', b.email)
+          CASE WHEN c.customer_type = 'business' THEN
+            json_build_object('companyName', c.company_name, 'taxId', c.tax_id, 'email', c.invoice_email)
           END AS "profileBusiness",
-          shipping.addresses -> 0 ->> 'phoneNumber' AS "phoneNumber",
           shipping.addresses,
           COALESCE((
-            SELECT json_agg(recent ORDER BY recent."createdAt" DESC, recent."orderId" DESC)
+            SELECT json_agg(recent ORDER BY recent."createdAt" DESC, recent.id DESC)
             FROM (
-              SELECT o.order_id AS "orderId", o.status, o.payment_status AS "paymentStatus",
+              SELECT o.id, o.id AS "orderId", o.status, o.payment_status AS "paymentStatus",
                 o.total_amount AS "totalAmount", o.order_date AS "createdAt"
               FROM orders o
-              WHERE o.user_id = u.user_id
-              ORDER BY o.order_date DESC, o.order_id DESC
+              WHERE o.customer_id = c.id
+              ORDER BY o.order_date DESC, o.id DESC
               LIMIT 10
             ) recent
           ), '[]'::json) AS "recentOrders"
         ${CUSTOMER_JOINS}
         CROSS JOIN LATERAL (
-          SELECT ${ORDER_METRICS} FROM orders o WHERE o.user_id = u.user_id
+          SELECT ${ORDER_METRICS} FROM orders o WHERE o.customer_id = c.id
         ) stats
         CROSS JOIN LATERAL (
           SELECT COALESCE(json_agg(
@@ -173,9 +218,9 @@ export class CustomersService {
             ) ORDER BY a.is_default DESC, a.created_at DESC, a.id DESC
           ), '[]'::json) AS addresses
           FROM customer_address a
-          WHERE a.user_id = u.user_id
+          WHERE a.customer_id = c.id
         ) shipping
-        WHERE u.user_id = $2
+        WHERE c.id = $2
       ) detail`,
       [OrderStatus.Cancelled, id],
     );
@@ -187,5 +232,163 @@ export class CustomersService {
       ...customer,
       recentOrders: recentOrders.map((order) => ({ ...order, code: orderCode(order.orderId) })),
     };
+  }
+
+  /* ================= PUBLIC LOOKUP (checkout không đăng nhập) ================= */
+
+  /**
+   * Tra cứu theo SĐT để hỏi "Có phải bạn là …?". Chỉ trả dữ liệu đã che; SĐT đã có tài khoản thì
+   * không trả địa chỉ (khách đăng nhập để dùng sổ địa chỉ).
+   */
+  async lookup(phone: string) {
+    const customer = await this.db.getRepository(Customer).findOneBy({ phone });
+    if (!customer) return { exists: false as const };
+
+    const displayName = maskName(customer.fullName);
+    if (customer.userId !== null) return { exists: true as const, hasAccount: true, displayName };
+
+    const addresses = await this.db.getRepository(CustomerAddress).find({
+      where: { customerId: customer.id },
+      order: { isDefault: 'DESC', createdAt: 'DESC', id: 'DESC' },
+    });
+    return {
+      exists: true as const,
+      hasAccount: false,
+      displayName,
+      addresses: addresses.map((a) => ({
+        id: a.id,
+        label: a.label,
+        recipientName: maskName(a.fullName),
+        area: [a.ward, a.district, a.city].filter(Boolean).join(', '),
+        isDefault: a.isDefault,
+      })),
+    };
+  }
+
+  /* ================= DOMAIN (dùng trong transaction của checkout / đăng ký) ================= */
+
+  /** Khoá theo SĐT để hai đơn đồng thời cùng SĐT không tạo hai hồ sơ. */
+  private async lockPhone(m: EntityManager, phone: string) {
+    await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`customer-phone:${phone}`]);
+  }
+
+  requirePhone(input: unknown) {
+    const phone = normalizeVnPhone(input);
+    if (!phone) throw new BadRequestException('Số điện thoại không hợp lệ');
+    return phone;
+  }
+
+  findByPhone(m: EntityManager, phone: string) {
+    return m.getRepository(Customer).findOneBy({ phone });
+  }
+
+  /**
+   * Tìm hồ sơ theo SĐT (đã chuẩn hoá), chưa có thì tạo. Hồ sơ có sẵn giữ tên cũ; chỉ bổ sung
+   * email/ngày sinh còn trống và cập nhật thông tin doanh nghiệp khi khách gửi lên.
+   */
+  async findOrCreateByPhone(m: EntityManager, input: CustomerInput): Promise<Customer> {
+    const repo = m.getRepository(Customer);
+    await this.lockPhone(m, input.phone);
+    const email = isPlaceholderEmail(input.email) ? null : clean(input.email)!.toLowerCase();
+    const business = input.customerType === CustomerType.BUSINESS;
+    const existing = await repo.findOneBy({ phone: input.phone });
+
+    if (!existing) {
+      return repo.save(
+        repo.create({
+          phone: input.phone,
+          fullName: clean(input.fullName) ?? clean(input.companyName) ?? input.phone,
+          email,
+          customerType: input.customerType ?? CustomerType.INDIVIDUAL,
+          dateOfBirth: clean(input.dateOfBirth),
+          companyName: business ? clean(input.companyName) : null,
+          taxId: business ? clean(input.taxId) : null,
+          invoiceEmail: business ? (clean(input.invoiceEmail) ?? email) : null,
+          source: input.source ?? 'guest',
+          userId: null,
+        }),
+      );
+    }
+
+    const patch: Partial<Customer> = {};
+    if (!existing.email && email) patch.email = email;
+    if (!existing.dateOfBirth && clean(input.dateOfBirth))
+      patch.dateOfBirth = clean(input.dateOfBirth);
+    if (business && (clean(input.companyName) || clean(input.taxId))) {
+      patch.customerType = CustomerType.BUSINESS;
+      patch.companyName = clean(input.companyName) ?? existing.companyName;
+      patch.taxId = clean(input.taxId) ?? existing.taxId;
+      patch.invoiceEmail = clean(input.invoiceEmail) ?? existing.invoiceEmail;
+    }
+    return Object.keys(patch).length ? repo.save(repo.merge(existing, patch)) : existing;
+  }
+
+  /**
+   * Hồ sơ của một tài khoản. Chưa có thì: gắn vào hồ sơ vãng lai cùng SĐT (gộp), hoặc tạo mới.
+   */
+  async forUser(m: EntityManager, userId: number): Promise<Customer> {
+    const repo = m.getRepository(Customer);
+    const own = await repo.findOneBy({ userId });
+    if (own) return own;
+
+    const user = await m.getRepository(User).findOne({
+      where: { user_id: userId },
+      select: { user_id: true, username: true, email: true, phoneNumber: true },
+      loadEagerRelations: false,
+    });
+    if (!user) throw new NotFoundException('Tài khoản khách hàng không tồn tại');
+    return this.attachAccount(m, {
+      userId,
+      phone: normalizeVnPhone(user.phoneNumber ?? ''),
+      fullName: user.username,
+      email: user.email,
+    });
+  }
+
+  /**
+   * Gắn tài khoản vào hồ sơ khách: hồ sơ vãng lai cùng SĐT được nhận về tài khoản (gộp lịch sử đơn
+   * và sổ địa chỉ); không có thì tạo hồ sơ mới.
+   */
+  async attachAccount(
+    m: EntityManager,
+    input: { userId: number; phone: string | null; fullName: string; email?: string | null },
+  ): Promise<Customer> {
+    const repo = m.getRepository(Customer);
+    const email = isPlaceholderEmail(input.email) ? null : clean(input.email)!.toLowerCase();
+
+    if (input.phone) {
+      await this.lockPhone(m, input.phone);
+      const byPhone = await repo.findOneBy({ phone: input.phone });
+      if (byPhone) {
+        if (byPhone.userId !== null && byPhone.userId !== input.userId) {
+          throw new ConflictException('Số điện thoại đã thuộc tài khoản khác');
+        }
+        return repo.save(
+          repo.merge(byPhone, {
+            userId: input.userId,
+            email: byPhone.email ?? email,
+            updatedBy: input.userId,
+          }),
+        );
+      }
+    }
+
+    return repo.save(
+      repo.create({
+        userId: input.userId,
+        phone: input.phone,
+        fullName: clean(input.fullName) ?? input.phone ?? 'Khách hàng',
+        email,
+        customerType: CustomerType.INDIVIDUAL,
+        source: 'account',
+        createdBy: input.userId,
+        updatedBy: input.userId,
+      }),
+    );
+  }
+
+  /** Hồ sơ vãng lai (chưa có tài khoản) có SĐT này. */
+  async findGuestByPhone(m: EntityManager, phone: string) {
+    return m.getRepository(Customer).findOneBy({ phone, userId: IsNull() });
   }
 }

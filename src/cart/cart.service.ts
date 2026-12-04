@@ -54,6 +54,7 @@ export class CartService {
               p.product_id, p.product_name, p.image,
               (SELECT pr.price FROM product_detail_prices pr
                 WHERE pr.product_detail_id = d.product_detail_id
+                  AND pr.price_type IN ('base', 'promo')
                   AND pr.start_at <= NOW() AND (pr.end_at IS NULL OR pr.end_at > NOW())
                 ORDER BY CASE pr.price_type WHEN 'promo' THEN 0 WHEN 'base' THEN 1 ELSE 2 END, pr.start_at DESC
                 LIMIT 1) AS price

@@ -98,7 +98,7 @@ export class MomoService {
     }
 
     const order = await this.orderRepo.findOne({
-      where: { orderId: realOrderId },
+      where: { id: realOrderId },
     });
     if (!order) return;
 

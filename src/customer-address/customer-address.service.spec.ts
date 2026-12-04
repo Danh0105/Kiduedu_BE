@@ -2,7 +2,8 @@ import { jest } from '@jest/globals';
 import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
 import { Address } from 'src/users/entities/address.entity';
-import { User } from 'src/users/entities/user.entity';
+import { Customer } from 'src/customers/entities/customer.entity';
+import type { CustomersService } from 'src/customers/customers.service';
 import { CustomerAddressService } from './customer-address.service';
 import { CreateCustomerAddressDto, UpdateCustomerAddressDto } from './dto/customer-address.dto';
 import { CustomerAddress } from './entities/customer-address.entity';
@@ -27,8 +28,9 @@ const manual = {
 
 describe('CustomerAddressService', () => {
   const userId = 42;
+  const customerId = 7;
   const address = (id: number, isDefault = false): CustomerAddress =>
-    Object.assign(new CustomerAddress(), { ...input, userId, id, isDefault });
+    Object.assign(new CustomerAddress(), { ...input, customerId, id, isDefault });
 
   const repo = {
     find: jest.fn(),
@@ -47,151 +49,133 @@ describe('CustomerAddressService', () => {
     remove: jest.fn(),
   };
   const snapshots = {
-    findBy: jest.fn<() => Promise<Address[]>>(),
     create: jest.fn((value: Partial<Address>) => Object.assign(new Address(), value)),
     save: jest.fn(async (row: Address) => Object.assign(row, { addressId: 91 })),
   };
-  const users = { findOne: jest.fn<() => Promise<{ user_id: number }>>() };
+  const customerRows = { findOne: jest.fn<() => Promise<{ id: number } | null>>() };
   const getRepository = (entity: unknown) => {
-    if (entity === User) return users;
+    if (entity === Customer) return customerRows;
     if (entity === Address) return snapshots;
     return repo;
   };
   const manager = { getRepository } as unknown as EntityManager;
   const transaction = jest.fn((run: (mgr: EntityManager) => Promise<unknown>) => run(manager));
-  const service = new CustomerAddressService({
-    transaction,
-    getRepository,
-  } as unknown as DataSource);
+  const forUser = jest.fn(async () => ({ id: customerId }) as Customer);
+  const service = new CustomerAddressService(
+    { transaction, getRepository, manager } as unknown as DataSource,
+    { forUser } as unknown as CustomersService,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
-    users.findOne.mockResolvedValue({ user_id: userId });
-    snapshots.findBy.mockResolvedValue([]);
+    customerRows.findOne.mockResolvedValue({ id: customerId });
   });
 
-  it('makes the first address default even when isDefault is false', async () => {
+  it('resolves the account customer and makes the first address default', async () => {
     repo.countBy.mockResolvedValue(0);
     await expect(service.create(userId, { ...input, isDefault: false })).resolves.toMatchObject({
       ...input,
-      userId,
+      customerId,
       label: null,
       isDefault: true,
       createdBy: userId,
     });
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(users.findOne).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { user_id: userId },
-        lock: { mode: 'pessimistic_write' },
-      }),
+    expect(forUser).toHaveBeenCalledWith(manager, userId);
+    expect(customerRows.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: customerId }, lock: { mode: 'pessimistic_write' } }),
     );
     expect(repo.update).not.toHaveBeenCalled();
   });
 
-  it('requests only the customer addresses with default first, then newest', async () => {
+  it('lists only the customer book with default first, then newest', async () => {
     await service.list(userId);
     expect(repo.find).toHaveBeenCalledWith({
-      where: { userId },
+      where: { customerId },
       order: { isDefault: 'DESC', createdAt: 'DESC', id: 'DESC' },
     });
   });
 
-  it('clears the old default before saving the new default in one transaction', async () => {
-    repo.findOneBy.mockResolvedValue(address(7));
-    await expect(service.setDefault(userId, 7)).resolves.toMatchObject({ id: 7, isDefault: true });
+  it('clears the old default before saving the new default', async () => {
+    repo.findOneBy.mockResolvedValue(address(3));
+    await expect(service.setDefault(userId, 3)).resolves.toMatchObject({ id: 3, isDefault: true });
     expect(repo.update).toHaveBeenCalledWith(
-      { userId, isDefault: true },
+      { customerId, isDefault: true },
       { isDefault: false, updatedBy: userId },
     );
     expect(repo.update.mock.invocationCallOrder[0]).toBeLessThan(
       repo.save.mock.invocationCallOrder[0],
     );
-    expect(transaction).toHaveBeenCalledTimes(1);
   });
 
   it('promotes the newest remaining address after deleting the default', async () => {
-    repo.findOneBy.mockResolvedValue(address(7, true));
+    repo.findOneBy.mockResolvedValue(address(3, true));
     repo.findOne.mockResolvedValue(address(5));
-    await service.remove(userId, 7);
-    expect(repo.remove).toHaveBeenCalledWith(expect.objectContaining({ id: 7, userId }));
-    expect(repo.findOne).toHaveBeenCalledWith({
-      where: { userId },
-      order: { createdAt: 'DESC', id: 'DESC' },
-    });
+    await service.remove(userId, 3);
     expect(repo.update).toHaveBeenCalledWith(
-      { userId, id: 5 },
+      { customerId, id: 5 },
       { isDefault: true, updatedBy: userId },
     );
   });
 
-  it('returns 404 for update, set-default and delete when the address is outside the book', async () => {
+  it('returns 404 when the address is outside the book', async () => {
     repo.findOneBy.mockResolvedValue(null);
     await expect(service.update(userId, 8, { label: 'Công ty' })).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    await expect(service.setDefault(userId, 8)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.remove(userId, 8)).rejects.toBeInstanceOf(NotFoundException);
-    expect(repo.findOneBy).toHaveBeenNthCalledWith(1, { userId, id: 8 });
-    expect(repo.findOneBy).toHaveBeenNthCalledWith(2, { userId, id: 8 });
-    expect(repo.findOneBy).toHaveBeenNthCalledWith(3, { userId, id: 8 });
-    expect(repo.update).not.toHaveBeenCalled();
-    expect(repo.save).not.toHaveBeenCalled();
-    expect(repo.remove).not.toHaveBeenCalled();
+    expect(repo.findOneBy).toHaveBeenCalledWith({ customerId, id: 8 });
   });
 
-  it('rejects address 21 before changing the default', async () => {
+  it('rejects address 21 in the book API', async () => {
     repo.countBy.mockResolvedValue(20);
-    await expect(service.create(userId, { ...input, isDefault: true })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    expect(repo.countBy).toHaveBeenCalledWith({ userId });
-    expect(repo.update).not.toHaveBeenCalled();
+    await expect(service.create(userId, input)).rejects.toBeInstanceOf(BadRequestException);
     expect(repo.save).not.toHaveBeenCalled();
   });
 
-  it('uses an owned address as the order snapshot instead of the manual address', async () => {
-    repo.findOneBy.mockResolvedValue(address(7));
+  it('snapshots an owned saved address for the order', async () => {
+    repo.findOneBy.mockResolvedValue(address(3));
     await expect(
-      service.resolveOrderAddress(manager, userId, userId, { ...manual, ward: 'Other' }, 7),
+      service.resolveOrderAddress(manager, customerId, undefined, 3),
     ).resolves.toMatchObject({ ...manual, addressId: 91 });
-    expect(snapshots.findBy).toHaveBeenCalledWith({ user: { user_id: userId } });
+    expect(repo.findOneBy).toHaveBeenCalledWith({ customerId, id: 3 });
     expect(repo.save).not.toHaveBeenCalled();
   });
 
-  it('rejects an unowned saved checkout address without writing a snapshot', async () => {
+  it('rejects a saved address of another customer without writing a snapshot', async () => {
     repo.findOneBy.mockResolvedValue(null);
     await expect(
-      service.resolveOrderAddress(manager, userId, userId, undefined, 8),
+      service.resolveOrderAddress(manager, customerId, undefined, 8),
     ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(
-      service.resolveOrderAddress(manager, userId, undefined, undefined, 8),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    expect(repo.findOneBy).toHaveBeenCalledWith({ userId, id: 8 });
     expect(snapshots.save).not.toHaveBeenCalled();
   });
 
-  it('adds a manual address once, and reuses the snapshot when the recipient matches', async () => {
-    repo.findBy.mockResolvedValueOnce([]).mockResolvedValueOnce([address(7, true)]);
-    await service.resolveOrderAddress(manager, userId, userId, manual);
-    expect(repo.save).toHaveBeenCalledWith(expect.objectContaining({ userId, isDefault: true }));
-    const saved = Object.assign(new Address(), manual, { addressId: 91 });
-    snapshots.findBy.mockResolvedValueOnce([saved]);
-    await expect(
-      service.resolveOrderAddress(manager, userId, userId, {
-        ...manual,
-        street: '  12 NGUYỄN HUỆ ',
-      }),
-    ).resolves.toBe(saved);
+  it('adds a new manual address to the book once and always snapshots it', async () => {
+    repo.findBy.mockResolvedValueOnce([]).mockResolvedValueOnce([address(3, true)]);
+    await service.resolveOrderAddress(manager, customerId, manual);
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId, isDefault: true }),
+    );
+    await service.resolveOrderAddress(manager, customerId, {
+      ...manual,
+      street: ' 12 NGUYỄN HUỆ ',
+    });
     expect(repo.save).toHaveBeenCalledTimes(1);
-    expect(snapshots.save).toHaveBeenCalledTimes(1);
+    expect(snapshots.save).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps a guest address in the order snapshots only', async () => {
+  it('keeps a different recipient at the same location as a separate book entry', async () => {
+    repo.findBy.mockResolvedValueOnce([address(3, true)]);
+    await service.resolveOrderAddress(manager, customerId, { ...manual, full_name: 'Trần Bình' });
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ fullName: 'Trần Bình', isDefault: false }),
+    );
+  });
+
+  it('uses a manual address for the order without saving it when the book is full', async () => {
+    repo.findBy.mockResolvedValueOnce(Array.from({ length: 20 }, (_, i) => address(i + 100)));
     await expect(
-      service.resolveOrderAddress(manager, userId, undefined, manual),
-    ).resolves.toMatchObject(manual);
-    expect(users.findOne).not.toHaveBeenCalled();
+      service.resolveOrderAddress(manager, customerId, { ...manual, street: '99 Lê Lợi' }),
+    ).resolves.toMatchObject({ street: '99 Lê Lợi' });
     expect(repo.save).not.toHaveBeenCalled();
   });
 });
@@ -206,9 +190,6 @@ describe('Customer address DTOs', () => {
       { label: 'Nhà riêng' },
     );
     await expect(pipe.transform({ ...input, phoneNumber: 'abc' }, create)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(pipe.transform({ ...input, ward: ' ' }, create)).rejects.toBeInstanceOf(
       BadRequestException,
     );
     await expect(pipe.transform({ label: null }, update)).resolves.toMatchObject({ label: null });

@@ -576,7 +576,7 @@ export class WarehouseOpsService {
     for (const [bid, b] of batches) sources.set(bid, await this.batchSource(b));
 
     const items: { product_detail_id: number; quantity: number }[] = await this.dataSource.query(
-      'SELECT product_detail_id, quantity FROM order_items WHERE order_id = $1 ORDER BY order_item_id',
+      'SELECT product_detail_id, quantity FROM order_items WHERE order_id = $1 ORDER BY id',
       [orderId],
     );
     const names = await this.productNames([
@@ -795,9 +795,11 @@ export class WarehouseOpsService {
   private async orderRows(ids: number[]) {
     if (!ids.length) return [];
     const rows = await this.dataSource.query(
-      `SELECT o.order_id, o.status, o.created_at, o.updated_at, a.full_name, a.phone_number, u.email
+      `SELECT o.id AS order_id, o.status, o.created_at, o.updated_at, a.full_name, a.phone_number,
+                COALESCE(c.email, u.email) AS email
          FROM orders o LEFT JOIN addresses a ON a.address_id = o.shipping_address_id
-         LEFT JOIN users u ON u.user_id = o.user_id WHERE o.order_id = ANY($1) ORDER BY o.order_id`,
+         LEFT JOIN customers c ON c.id = o.customer_id
+         LEFT JOIN users u ON u.user_id = o.user_id WHERE o.id = ANY($1) ORDER BY o.id`,
       [ids],
     );
     return rows.map((o: any) => ({

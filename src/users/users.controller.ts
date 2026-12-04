@@ -2,7 +2,6 @@ import {
   Controller,
   Post,
   Body,
-  BadRequestException,
   Get,
   Query,
   Res,
@@ -17,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { CustomerType } from './entities/user.entity';
+import { CustomerType } from 'src/customers/entities/customer.entity';
 import { CreateUserAdminDto } from './dto/create-user-admin';
 import { OptionalJwtAuthGuard, checkoutCustomerId } from 'src/auth/optional-jwt-auth.guard';
 import type { CheckoutPrincipal } from 'src/auth/optional-jwt-auth.guard';
@@ -37,9 +36,6 @@ export class UsersController {
   @UseGuards(OptionalJwtAuthGuard)
   @Post('register')
   async register(@Body() createUserDto: CreateUserDto, @Req() req: { user?: CheckoutPrincipal }) {
-    if (!createUserDto.email || !createUserDto.username) {
-      throw new BadRequestException('Thiếu thông tin bắt buộc: email hoặc username');
-    }
     return this.usersService.createUser(createUserDto, checkoutCustomerId(req.user));
   }
 

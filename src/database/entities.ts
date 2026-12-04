@@ -3,6 +3,7 @@ import { Banner } from '../banners/entities/banner.entity';
 import { CartItem } from '../cart/entities/cart-item.entity';
 import { Cart } from '../cart/entities/cart.entity';
 import { CustomerAddress } from '../customer-address/entities/customer-address.entity';
+import { Customer } from '../customers/entities/customer.entity';
 import { Category } from '../categories/entities/category.entity';
 import { ChatbotNode } from '../chatbot/entities/chatbot-node.entity';
 import { ChatbotOption } from '../chatbot/entities/chatbot-option.entity';
@@ -43,8 +44,6 @@ import { PageView } from '../tracking/entities/page-view.entity';
 import { Address } from '../users/entities/address.entity';
 import { UserPermission } from '../users/entities/user-permission.entity';
 import { User } from '../users/entities/user.entity';
-import { UserProfileBusiness } from '../users/entities/user_profile_business.entity';
-import { UserProfileIndividual } from '../users/entities/user_profile_individual.entity';
 import { Warehouse } from '../warehouse/warehouse.entity';
 import { InventoryPlatformLink } from '../inventory-platform/entities/inventory-platform-link.entity';
 import { InventoryPlatformOp } from '../inventory-platform/entities/inventory-platform-op.entity';
@@ -94,10 +93,9 @@ export const DATABASE_ENTITIES = [
   PageView,
   Address,
   CustomerAddress,
+  Customer,
   UserPermission,
   User,
-  UserProfileBusiness,
-  UserProfileIndividual,
   Warehouse,
   InventoryPlatformLink,
   InventoryPlatformOp,

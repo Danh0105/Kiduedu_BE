@@ -50,11 +50,11 @@ export class StatisticsService {
   async topCustomers(limit = 5) {
     return this.ordersRepo.query(
       `
-      SELECT u.user_id, u.username, SUM(o.total_amount) AS total_spent
+      SELECT c.id AS customer_id, c.user_id, c.full_name AS username, SUM(o.total_amount) AS total_spent
       FROM orders o
-      JOIN users u ON u.user_id = o.user_id
+      JOIN customers c ON c.id = o.customer_id
       WHERE o.status IN ('Shipped', 'Completed')
-      GROUP BY u.user_id, u.username
+      GROUP BY c.id, c.user_id, c.full_name
       ORDER BY total_spent DESC
       LIMIT $1
       `,

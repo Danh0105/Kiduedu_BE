@@ -26,14 +26,15 @@ WITH v AS (
   SELECT
     'RECEIPT'::text AS type,
     'ORDER'::text AS ref_type,
-    o.order_id::text AS ref_id,
-    'DH' || LPAD(o.order_id::text, 4, '0') AS ref_code,
+    o.id::text AS ref_id,
+    'DH' || LPAD(o.id::text, 4, '0') AS ref_code,
     o.order_date AS at,
     COALESCE(o.total_amount, 0)::numeric AS amount,
     o.payment_method::text AS payment_method,
-    COALESCE(NULLIF(a.full_name, ''), NULLIF(u.username, ''), 'Khách lẻ') AS object,
-    'Thu tiền bán hàng theo đơn hàng ' || 'DH' || LPAD(o.order_id::text, 4, '0') AS description
+    COALESCE(NULLIF(c.full_name, ''), NULLIF(a.full_name, ''), NULLIF(u.username, ''), 'Khách lẻ') AS object,
+    'Thu tiền bán hàng theo đơn hàng ' || 'DH' || LPAD(o.id::text, 4, '0') AS description
   FROM orders o
+  LEFT JOIN customers c ON c.id = o.customer_id
   LEFT JOIN users u ON u.user_id = o.user_id
   LEFT JOIN addresses a ON a.address_id = o.shipping_address_id
   WHERE o.status <> 'Cancelled'
@@ -87,10 +88,11 @@ export class FinanceService {
 
   async summary(range: FinanceRangeDto) {
     const { sql, params } = this.where(range);
-    const rows: { type: MoneyVoucherType; count: string; total: string }[] = await this.dataSource.query(
-      `${VOUCHERS_CTE} SELECT v.type, COUNT(*) AS count, COALESCE(SUM(v.amount), 0) AS total FROM v ${sql} GROUP BY v.type`,
-      params,
-    );
+    const rows: { type: MoneyVoucherType; count: string; total: string }[] =
+      await this.dataSource.query(
+        `${VOUCHERS_CTE} SELECT v.type, COUNT(*) AS count, COALESCE(SUM(v.amount), 0) AS total FROM v ${sql} GROUP BY v.type`,
+        params,
+      );
     const pick = (type: MoneyVoucherType) => rows.find((r) => r.type === type);
     const totalReceipt = Number(pick('RECEIPT')?.total ?? 0);
     const totalPayment = Number(pick('PAYMENT')?.total ?? 0);
@@ -107,7 +109,11 @@ export class FinanceService {
 
   async vouchers(query: FinanceVouchersQueryDto) {
     const type: MoneyVoucherType | undefined =
-      query.voucherType === 'RECEIVED' ? 'RECEIPT' : query.voucherType === 'PAID' ? 'PAYMENT' : undefined;
+      query.voucherType === 'RECEIVED'
+        ? 'RECEIPT'
+        : query.voucherType === 'PAID'
+          ? 'PAYMENT'
+          : undefined;
     const page = query.page ?? 1;
     const size = query.size ?? 50;
     const { sql, params } = this.where(query, { type, search: query.search });

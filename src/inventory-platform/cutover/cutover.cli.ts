@@ -54,7 +54,7 @@ async function main() {
       `SELECT count(*) n FROM inventory_transfers WHERE status = 'IN_TRANSIT'`,
     );
     const confirmed: { order_id: number }[] = await ds.query(
-      `SELECT order_id FROM orders WHERE status = 'Confirmed' ORDER BY order_id`,
+      `SELECT id AS order_id FROM orders WHERE status = 'Confirmed' ORDER BY id`,
     );
     const warehouses: { warehouse_id: number }[] = await ds.query(
       'SELECT warehouse_id FROM warehouses ORDER BY warehouse_id',
@@ -192,7 +192,9 @@ async function main() {
         batch_id: number | null;
         cost_price: string | null;
       }[] = await ds.query(
-        'SELECT product_detail_id AS variant_id, quantity, batch_id, cost_price FROM order_items WHERE order_id = $1',
+        `SELECT oi.product_detail_id AS variant_id, oi.quantity, oi.batch_id,
+                (SELECT b.unit_cost FROM inventory_batches b WHERE b.batch_id = oi.batch_id) AS cost_price
+           FROM order_items oi WHERE oi.order_id = $1`,
         [order_id],
       );
       if (!receipt?.warehouse_id || !items.length) {

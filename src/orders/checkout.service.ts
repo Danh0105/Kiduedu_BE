@@ -1,0 +1,238 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { DataSource, EntityManager, In } from 'typeorm';
+import { CustomerAddressService } from 'src/customer-address/customer-address.service';
+import { CustomersService } from 'src/customers/customers.service';
+import { Customer, CustomerType } from 'src/customers/entities/customer.entity';
+import { EmailQueueService } from 'src/email/email.queue.service';
+import { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
+import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
+import { Promotion } from 'src/promotions/entities/promotion.entity';
+import { allocateDiscount, computeDiscount, PromotionLine } from 'src/promotions/promotion-rules';
+import { CheckoutDto } from './dto/checkout.dto';
+import { Order } from './entities/order.entity';
+import { OrderItem } from './entities/order-item.entity';
+import { OrderStatus } from './order-status.enum';
+import { withItemAlias, withOrderAlias } from './order-response';
+
+type SellPrice = {
+  priceType: string;
+  price: number | string;
+  startAt?: Date | null;
+  endAt?: Date | null;
+};
+
+/** Giá bán hiện hành của SKU: promo đang hiệu lực, không có thì base. Không bao giờ dùng giá vốn. */
+export function currentSellPrice(prices: SellPrice[] | undefined, now = new Date()) {
+  const active = (prices ?? []).filter(
+    (p) =>
+      (p.priceType === 'promo' || p.priceType === 'base') &&
+      (!p.startAt || new Date(p.startAt) <= now) &&
+      (!p.endAt || new Date(p.endAt) > now),
+  );
+  const pick =
+    active.find((p) => p.priceType === 'promo') ?? active.find((p) => p.priceType === 'base');
+  return pick ? Number(pick.price) : undefined;
+}
+
+/**
+ * Đặt hàng: luôn tạo đơn. Khách đăng nhập dùng hồ sơ của tài khoản; khách không đăng nhập được
+ * tìm/tạo hồ sơ theo SĐT (không tạo tài khoản users).
+ */
+@Injectable()
+export class CheckoutService {
+  constructor(
+    private readonly db: DataSource,
+    private readonly customers: CustomersService,
+    private readonly addresses: CustomerAddressService,
+    private readonly paymentMethods: PaymentMethodsService,
+    private readonly emails: EmailQueueService,
+  ) {}
+
+  async checkout(dto: CheckoutDto, accountUserId?: number) {
+    if (!Array.isArray(dto.items) || dto.items.length === 0) {
+      throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
+    }
+    await this.paymentMethods.assertEnabled(dto.paymentMethod);
+
+    const result = await this.db.transaction(async (m) => {
+      const customer = await this.resolveCustomer(m, dto, accountUserId);
+      const shippingAddress = await this.addresses.resolveOrderAddress(
+        m,
+        customer.id,
+        dto.customerAddressId === undefined ? dto.address : undefined,
+        dto.customerAddressId,
+      );
+      const { order, items } = await this.createOrder(
+        m,
+        dto,
+        customer,
+        accountUserId ?? null,
+        shippingAddress?.addressId ?? null,
+      );
+      return { customer, order, items };
+    });
+
+    const { customer, order, items } = result;
+    if (customer.email) {
+      await this.emails
+        .addOrderSuccessNotifyJob({
+          orderId: order.id,
+          totalAmount: order.totalAmount,
+          user: { email: customer.email },
+        })
+        .catch(() => undefined);
+    }
+
+    return {
+      customer: {
+        id: customer.id,
+        fullName: customer.fullName,
+        phone: customer.phone,
+        customerType: customer.customerType,
+        hasAccount: customer.userId !== null,
+      },
+      order: withOrderAlias({ ...order, items: undefined }),
+      items: items.map(withItemAlias),
+    };
+  }
+
+  private async resolveCustomer(m: EntityManager, dto: CheckoutDto, accountUserId?: number) {
+    const business = dto.customerType === CustomerType.BUSINESS;
+    const profile = {
+      fullName: dto.fullName?.trim() || dto.username?.trim() || dto.address?.full_name,
+      email: dto.email,
+      customerType: dto.customerType,
+      dateOfBirth: dto.dateOfBirth,
+      companyName: business ? dto.companyName : undefined,
+      taxId: business ? dto.taxId : undefined,
+      invoiceEmail: business ? (dto.businessEmail ?? dto.email) : undefined,
+    };
+
+    if (accountUserId !== undefined) {
+      const customer = await this.customers.forUser(m, accountUserId);
+      if (business && (dto.companyName?.trim() || dto.taxId?.trim()) && customer.phone) {
+        return this.customers.findOrCreateByPhone(m, {
+          ...profile,
+          phone: customer.phone,
+          source: 'account',
+        });
+      }
+      return customer;
+    }
+
+    if (dto.customerAddressId !== undefined) {
+      // Chọn lại địa chỉ cũ: chỉ hồ sơ vãng lai đúng SĐT mới dùng được địa chỉ trong sổ của nó.
+      const phone = this.customers.requirePhone(dto.guestPhone);
+      const customer = await this.customers.findGuestByPhone(m, phone);
+      if (!customer) throw new BadRequestException('Địa chỉ giao hàng không hợp lệ');
+      return customer;
+    }
+
+    if (!dto.address) throw new BadRequestException('Vui lòng nhập địa chỉ giao hàng');
+    const phone = this.customers.requirePhone(dto.guestPhone ?? dto.address.phone_number);
+    return this.customers.findOrCreateByPhone(m, { ...profile, phone, source: 'guest' });
+  }
+
+  private async createOrder(
+    m: EntityManager,
+    dto: CheckoutDto,
+    customer: Customer,
+    accountUserId: number | null,
+    shippingAddressId: number | null,
+  ) {
+    const variantIds = [...new Set(dto.items.map((item) => Number(item.variantId)))];
+    const variants = await m.getRepository(ProductVariant).find({
+      where: { productDetailId: In(variantIds) },
+      relations: { product: true, prices: true },
+    });
+    const byId = new Map(variants.filter((v) => !v.deletedAt).map((v) => [v.productDetailId, v]));
+    const missing = variantIds.filter((id) => !byId.has(id));
+    if (missing.length) {
+      throw new BadRequestException(`SKU không tồn tại hoặc đã ngừng bán: ${missing.join(', ')}`);
+    }
+
+    const lines = dto.items.map((item) => {
+      const variant = byId.get(Number(item.variantId))!;
+      const price =
+        item.pricePerUnit !== undefined
+          ? Number(item.pricePerUnit)
+          : currentSellPrice((variant as unknown as { prices?: SellPrice[] }).prices);
+      if (price === undefined || !Number.isFinite(price)) {
+        throw new BadRequestException(`Không xác định được giá cho SKU ${item.variantId}`);
+      }
+      return {
+        variant,
+        quantity: Number(item.quantity),
+        price,
+        gross: price * Number(item.quantity),
+      };
+    });
+
+    const subtotal = lines.reduce((sum, line) => sum + line.gross, 0);
+    if (subtotal <= 0) throw new BadRequestException('Tổng tiền hàng không hợp lệ');
+
+    let promotion: Promotion | null = null;
+    let discounts = lines.map(() => 0);
+    if (dto.promotionId) {
+      promotion = await m.getRepository(Promotion).findOne({
+        where: { id: dto.promotionId, isActive: true },
+        lock: { mode: 'pessimistic_write' }, // chống dùng quá số lượt
+      });
+      if (!promotion) throw new BadRequestException('Khuyến mãi không hợp lệ');
+
+      const promoLines: PromotionLine[] = lines.map((line) => ({
+        productDetailId: line.variant.productDetailId,
+        productId: line.variant.productId,
+        categoryId: line.variant.product?.categoryId ?? null,
+        amount: line.gross,
+      }));
+      try {
+        const { discountAmount } = computeDiscount(promotion, promoLines);
+        discounts = allocateDiscount(promotion, promoLines, discountAmount);
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
+      }
+    }
+
+    const discountAmount = discounts.reduce((sum, value) => sum + value, 0);
+    const orders = m.getRepository(Order);
+    const order = await orders.save(
+      orders.create({
+        userId: accountUserId,
+        customerId: customer.id,
+        shippingAddressId,
+        subtotal,
+        discountAmount,
+        totalAmount: subtotal - discountAmount,
+        status: OrderStatus.Pending,
+        paymentMethod: dto.paymentMethod,
+        paymentStatus: 'Pending',
+        promotionId: promotion?.id ?? null,
+        createdBy: accountUserId,
+        updatedBy: accountUserId,
+      }),
+    );
+
+    const orderItems = m.getRepository(OrderItem);
+    const items = await orderItems.save(
+      lines.map((line, i) =>
+        orderItems.create({
+          orderId: order.id,
+          variantId: line.variant.productDetailId,
+          quantity: line.quantity,
+          pricePerUnit: line.price,
+          discountAmount: discounts[i],
+          totalAmount: line.gross - discounts[i],
+          createdBy: accountUserId,
+          updatedBy: accountUserId,
+        }),
+      ),
+    );
+
+    if (promotion) {
+      promotion.usedCount += 1;
+      await m.getRepository(Promotion).save(promotion);
+    }
+    return { order, items };
+  }
+}

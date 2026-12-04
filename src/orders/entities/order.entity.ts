@@ -1,17 +1,15 @@
 import type { Relation } from 'typeorm';
 // src/orders/entities/order.entity.ts
-import { Entity, PrimaryGeneratedColumn, Column, OneToMany, ManyToOne, JoinColumn } from 'typeorm';
+import { Entity, Column, OneToMany, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { OrderItem } from './order-item.entity';
 import { User } from '../../users/entities/user.entity';
 import { Promotion } from '../../promotions/entities/promotion.entity';
 import { Address } from 'src/users/entities/address.entity';
-import { AuditEntity } from 'src/common/entities/base.entity';
+import { AppBaseEntity } from 'src/common/entities/base.entity';
+import { Customer } from 'src/customers/entities/customer.entity';
 
 @Entity('orders')
-export class Order extends AuditEntity {
-  @PrimaryGeneratedColumn({ name: 'order_id' })
-  orderId: number;
-
+export class Order extends AppBaseEntity {
   @Column({
     name: 'subtotal',
     type: 'numeric',
@@ -63,8 +61,13 @@ export class Order extends AuditEntity {
   })
   orderDate: Date;
 
+  /** Tài khoản đã đặt đơn (null: khách không đăng nhập). Khách hàng của đơn là customer_id. */
   @Column({ name: 'user_id', type: 'int', nullable: true })
   userId: number | null;
+
+  @Index('orders_customer_id_idx')
+  @Column({ name: 'customer_id', type: 'int', nullable: true })
+  customerId: number | null;
 
   @Column({ name: 'promotion_id', type: 'int', nullable: true })
   promotionId: number | null;
@@ -77,6 +80,13 @@ export class Order extends AuditEntity {
   })
   @JoinColumn({ name: 'user_id' })
   user?: Relation<User | null>;
+
+  @ManyToOne(() => Customer, (customer) => customer.orders, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'customer_id' })
+  customer?: Relation<Customer | null>;
 
   @ManyToOne(() => Promotion, (promo) => promo.orders, {
     nullable: true,

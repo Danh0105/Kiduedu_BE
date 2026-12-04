@@ -33,6 +33,17 @@ export class ProductDetailsController {
     return this.service.list(productId, q);
   }
 
+  /** Lịch sử giá vốn (price_type = 'cost'); không công khai. */
+  @Get(':detailId/cost-prices')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.update')
+  costPrices(
+    @Param('productId', ParseIntPipe) productId: number,
+    @Param('detailId', ParseIntPipe) detailId: number,
+  ) {
+    return this.service.costPrices(productId, detailId);
+  }
+
   @Get(':detailId')
   findOne(
     @Param('productId', ParseIntPipe) productId: number,

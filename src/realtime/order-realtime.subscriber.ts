@@ -38,9 +38,9 @@ export class OrderRealtimeSubscriber implements EntitySubscriberInterface<Order>
   private snapshot(
     entity: Partial<Order> & { user?: { user_id?: number } | null },
   ): OrderSnapshot | null {
-    if (!entity?.orderId) return null;
+    if (!entity?.id) return null;
     return {
-      orderId: Number(entity.orderId),
+      orderId: Number(entity.id),
       userId: entity.userId ?? entity.user?.user_id ?? null,
       status: String(entity.status ?? ''),
       paymentStatus: entity.paymentStatus ?? null,
@@ -102,8 +102,8 @@ export class OrderRealtimeSubscriber implements EntitySubscriberInterface<Order>
   /** Cho chỗ UPDATE orders bằng SQL thô: đọc lại đơn rồi xếp sự kiện đổi trạng thái (gửi sau commit). */
   async queueStatus(manager: EntityManager, orderId: number) {
     const [row] = await manager.query(
-      `SELECT order_id, user_id, status, payment_status, payment_method, total_amount
-         FROM orders WHERE order_id = $1`,
+      `SELECT id, user_id, status, payment_status, payment_method, total_amount
+         FROM orders WHERE id = $1`,
       [orderId],
     );
     if (!row) return;
@@ -111,7 +111,7 @@ export class OrderRealtimeSubscriber implements EntitySubscriberInterface<Order>
       {
         event: ORDER_EVENTS.statusChanged,
         order: {
-          orderId: Number(row.order_id),
+          orderId: Number(row.id),
           userId: row.user_id == null ? null : Number(row.user_id),
           status: row.status,
           paymentStatus: row.payment_status,

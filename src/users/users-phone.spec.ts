@@ -4,7 +4,7 @@ import { QueryFailedError } from 'typeorm';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
 import { Role } from '../role/entities/role.entity';
 import { User } from './entities/user.entity';
-import { UserProfileIndividual } from './entities/user_profile_individual.entity';
+import type { CustomersService } from 'src/customers/customers.service';
 import { UsersService } from './users.service';
 
 describe('UsersService phone accounts', () => {
@@ -30,6 +30,7 @@ describe('UsersService phone accounts', () => {
     create: jest.fn((_entity: unknown, input: object) => input),
     save: jest.fn(async (input: object) => ({ ...input, user_id: 33 })),
   };
+  const attachAccount = jest.fn(async () => ({ id: 5 }));
   const transaction = jest.fn(async (run: (mgr: EntityManager) => Promise<unknown>) =>
     run(manager as unknown as EntityManager),
   );
@@ -39,8 +40,7 @@ describe('UsersService phone accounts', () => {
     undefined as never,
     undefined as never,
     undefined as never,
-    undefined as never,
-    undefined as never,
+    { attachAccount } as unknown as CustomersService,
     undefined as never,
   );
 
@@ -63,13 +63,13 @@ describe('UsersService phone accounts', () => {
       { roleName: 'CUSTOMER' },
     );
     expect(query.where).toHaveBeenCalledWith('user.phoneNumber = :phone', { phone });
-    expect(query.addSelect.mock.calls).toEqual([['profile.full_name', 'fullName']]);
+    expect(query.addSelect.mock.calls).toEqual([['customer.full_name', 'fullName']]);
     await service.findByCustomerPhone(phone);
     expect(query.innerJoinAndSelect).toHaveBeenCalledTimes(2);
     expect(query.addSelect).toHaveBeenLastCalledWith('user.password_hash');
   });
 
-  it('creates only a customer and an individual profile inside a transaction', async () => {
+  it('creates the account and attaches the customer profile by phone in one transaction', async () => {
     query.getExists.mockResolvedValueOnce(true);
     await expect(service.createPhoneCustomer(data)).resolves.toEqual({
       user_id: 33,
@@ -87,15 +87,16 @@ describe('UsersService phone accounts', () => {
       username: 'nguyen-van-a-1',
       phoneNumber: phone,
       role,
-      customer_type: 'individual',
       emailVerified: false,
     });
     await expect(bcrypt.compare(data.password, user.password_hash)).resolves.toBe(true);
-    expect(manager.create.mock.calls[1]).toEqual([
-      UserProfileIndividual,
-      { user: { ...user, user_id: 33 }, full_name: data.fullName },
-    ]);
-    expect(manager.save).toHaveBeenCalledTimes(2);
+    expect(attachAccount).toHaveBeenCalledWith(manager, {
+      userId: 33,
+      phone,
+      fullName: data.fullName,
+      email: undefined,
+    });
+    expect(manager.save).toHaveBeenCalledTimes(1);
   });
 
   it('lowercases a supplied email before checking it and writing it', async () => {

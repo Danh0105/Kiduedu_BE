@@ -1,14 +1,16 @@
 import type { Relation } from 'typeorm';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { Order } from './order.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
-import { AuditEntity } from 'src/common/entities/base.entity';
+import { AppBaseEntity } from 'src/common/entities/base.entity';
+
+const money = {
+  to: (v: number) => v,
+  from: (v: string) => Number(v),
+};
 
 @Entity('order_items')
-export class OrderItem extends AuditEntity {
-  @PrimaryGeneratedColumn({ name: 'order_item_id' })
-  orderItemId: number;
-
+export class OrderItem extends AppBaseEntity {
   @Index()
   @Column({ name: 'order_id', type: 'int' })
   orderId: number;
@@ -45,22 +47,16 @@ export class OrderItem extends AuditEntity {
   pricePerUnit: number;
 
   @Column({
-    name: 'cost_price',
+    name: 'discount_amount',
     type: 'numeric',
-    nullable: true,
+    precision: 15,
+    scale: 2,
     default: 0,
-    transformer: {
-      to: (value: number | null) => value,
-      from: (value: string | null) => (value === null ? null : Number(value)),
-    },
+    transformer: money,
   })
-  costPrice: number | null;
+  discountAmount: number;
 
-  @Column({
-    name: 'attributes',
-    type: 'jsonb',
-    nullable: false,
-    default: () => `'{}'::jsonb`,
-  })
-  attributes: Record<string, any>;
+  /** Thành tiền dòng = quantity * price_per_unit - discount_amount. */
+  @Column({ name: 'total_amount', type: 'numeric', precision: 15, scale: 2, transformer: money })
+  totalAmount: number;
 }

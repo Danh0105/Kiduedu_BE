@@ -2,7 +2,6 @@ import { In, Not, QueryFailedError, Raw } from 'typeorm';
 import {
   Injectable,
   BadRequestException,
-  Redirect,
   NotFoundException,
   ForbiddenException,
   ConflictException,
@@ -10,28 +9,16 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
-import { User, CustomerType } from './entities/user.entity';
-import { Cart } from 'src/cart/entities/cart.entity';
-import { Address } from './entities/address.entity';
-import { CustomerAddressService } from 'src/customer-address/customer-address.service';
-import { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
-import { UserProfileIndividual } from './entities/user_profile_individual.entity';
-import { UserProfileBusiness } from './entities/user_profile_business.entity';
-import { Order } from 'src/orders/entities/order.entity';
-import { OrderItem } from 'src/orders/entities/order-item.entity';
-import { CreateUserDto, PaymentMethod } from './dto/create-user.dto';
-import { EmailQueueService } from 'src/email/email.queue.service';
+import { User } from './entities/user.entity';
+import { CustomersService } from 'src/customers/customers.service';
+import { Customer } from 'src/customers/entities/customer.entity';
+import { CheckoutService } from 'src/orders/checkout.service';
+import type { CheckoutDto } from 'src/orders/dto/checkout.dto';
 import * as bcrypt from 'bcryptjs';
 import { UserPermission } from './entities/user-permission.entity';
-import * as crypto from 'crypto';
-import * as nodemailer from 'nodemailer';
 import { Role } from 'src/role/entities/role.entity';
 import { CreateUserAdminDto } from './dto/create-user-admin';
 import { Permission } from '../permission/entities/permission.entity';
-import { Promotion } from '../promotions/entities/promotion.entity';
-import { computeDiscount, PromotionLine } from '../promotions/promotion-rules';
-import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
-import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 /* ================= Helpers ================= */
 
 function slugifyUsername(s: string) {
@@ -43,13 +30,6 @@ function slugifyUsername(s: string) {
     .toLowerCase()
     .slice(0, 40);
 }
-
-type AnyPrice = {
-  price?: number | string;
-  amount?: number | string;
-  startAt?: string | Date;
-  endAt?: string | Date | null;
-};
 
 /** Chuỗi đăng nhập có "@" được hiểu là email, còn lại là tên đăng nhập. */
 export const isEmailLogin = (login: string) => login.includes('@');
@@ -71,25 +51,6 @@ async function generateUniqueUsername(mgr: EntityManager, desiredRaw: string): P
   }
 }
 
-function pickActivePrice(prices?: AnyPrice[]): number | undefined {
-  if (!prices || prices.length === 0) return undefined;
-
-  const now = new Date();
-  const toDate = (d?: string | Date | null) =>
-    typeof d === 'string' ? new Date(d) : (d ?? undefined);
-
-  const active = prices.find((p) => {
-    const start = toDate((p as any).startAt ?? (p as any).start_at);
-    const end = toDate((p as any).endAt ?? (p as any).end_at);
-    return (!start || start <= now) && (!end || end >= now);
-  });
-
-  const toNum = (v: any) => (v === undefined || v === null || v === '' ? undefined : Number(v));
-  const val = (p?: AnyPrice) => (p ? (toNum(p.price) ?? toNum((p as any).amount)) : undefined);
-
-  return val(active) ?? val(prices[0]);
-}
-
 /* ================= SERVICE ================= */
 
 @Injectable()
@@ -102,45 +63,9 @@ export class UsersService {
     private readonly permissionRepo: Repository<Permission>,
     @InjectRepository(UserPermission)
     private readonly userPermissionRepo: Repository<UserPermission>,
-    private readonly emailQueueService: EmailQueueService,
-    private readonly customerAddresses: CustomerAddressService,
-    private readonly paymentMethods: PaymentMethodsService,
+    private readonly customers: CustomersService,
+    private readonly checkout: CheckoutService,
   ) {}
-
-  /* ==== EMAIL VERIFY HELPERS (đúng vị trí) ==== */
-
-  private generateVerifyToken() {
-    return crypto.randomBytes(32).toString('hex');
-  }
-
-  private async sendVerificationEmail(email: string, token: string) {
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.MAIL_USER,
-        pass: process.env.MAIL_PASS,
-      },
-    });
-
-    const link = `https://your-domain.com/auth/verify-email?token=${token}`;
-
-    await transporter.sendMail({
-      from: 'IchiSkill <no-reply@ichiskill.vn>',
-      to: email,
-      subject: 'Xác thực email tài khoản',
-      html: `
-        <p>Nhấn vào nút bên dưới để xác thực tài khoản:</p>
-        <a style="
-          padding: 10px 16px;
-          background: #4CAF50;
-          color: white;
-          text-decoration: none;
-          border-radius: 6px;
-        " href="${link}">Xác thực email</a>
-        <p>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
-      `,
-    });
-  }
 
   /* ================= Core ================= */
 
@@ -167,9 +92,9 @@ export class UsersService {
 
   async findCustomerPhoneProfile(phone: string) {
     return this.customerPhoneQuery(phone)
-      .leftJoin('user.profile_individual', 'profile')
+      .leftJoin(Customer, 'customer', 'customer.user_id = user.user_id')
       .select('user.user_id', 'userId')
-      .addSelect('profile.full_name', 'fullName')
+      .addSelect('customer.full_name', 'fullName')
       .getRawOne<{ userId: number; fullName: string | null }>();
   }
 
@@ -226,11 +151,16 @@ export class UsersService {
               phoneNumber: phone,
               password_hash: passwordHash,
               role,
-              customer_type: CustomerType.INDIVIDUAL,
               emailVerified: false,
             }),
           );
-          await mgr.save(mgr.create(UserProfileIndividual, { user, full_name: fullName }));
+          // Gộp với hồ sơ đã mua hàng bằng SĐT này (nếu có), không thì tạo hồ sơ mới.
+          await this.customers.attachAccount(mgr, {
+            userId: user.user_id,
+            phone,
+            fullName,
+            email: data.email,
+          });
           return { user_id: user.user_id, email: user.email, role };
         });
       } catch (error) {
@@ -258,379 +188,12 @@ export class UsersService {
     });
   }
 
-  async createUser(
-    data: CreateUserDto,
-    customerId?: number,
-  ): Promise<{
-    user: User;
-    order: Order | null;
-    items: OrderItem[] | null;
-    message?: string;
-  }> {
-    if (!data?.email) throw new BadRequestException('Email is required');
-    if (data.customerAddressId !== undefined && customerId === undefined) {
-      throw new BadRequestException('Địa chỉ giao hàng không hợp lệ');
-    }
-    if (!Array.isArray(data.items) || data.items.length === 0) {
-      throw new BadRequestException('Items must not be empty');
-    }
-    await this.paymentMethods.assertEnabled(data.paymentMethod);
-
-    try {
-      return await this.createUserAndOrderTransactional(data, customerId);
-    } catch (e: any) {
-      if (customerId === undefined && e?.code === '23505') {
-        return await this.createOrderForExistingEmail(data);
-      }
-      throw e;
-    }
-  }
-
-  /* ========== CREATE USER + ORDER TRANSACTION ========== */
-
-  private async createUserAndOrderTransactional(data: CreateUserDto, customerId?: number) {
-    const qr = this.dataSource.createQueryRunner();
-    await qr.connect();
-    await qr.startTransaction();
-
-    try {
-      const mgr = qr.manager;
-      const email = data.email.trim().toLowerCase();
-      const customerType = data.customerType ?? CustomerType.INDIVIDUAL;
-
-      /* =============================
-        1) KIỂM TRA USER ĐÃ TỒN TẠI?
-      ============================== */
-      let savedUser = await mgr.getRepository(User).findOne({
-        where: customerId === undefined ? { email } : { user_id: customerId },
-        relations: { cart: true, addresses: true },
-      });
-      if (!savedUser && customerId !== undefined) {
-        throw new BadRequestException('Tài khoản khách hàng không tồn tại');
-      }
-
-      /* 🚨 Nếu user đã tồn tại nhưng CHƯA xác thực → chặn tạo đơn + gửi lại email */
-      /*   if (savedUser && !savedUser.emailVerified) {
-          // Gửi lại email xác thực
-          const newVerifyToken = this.generateVerifyToken();
-          savedUser.verifyToken = newVerifyToken;
-          await mgr.save(savedUser);
-  
-          await this.emailQueueService.addVerifyEmailJob(email, newVerifyToken);
-  
-          await qr.commitTransaction();
-  
-          return {
-            user: savedUser,
-            order: null,
-            items: [],
-            message: "Email chưa được xác thực. Vui lòng kiểm tra email để xác thực tài khoản trước khi đặt hàng."
-          };
-        } */
-
-      /* ===============================
-        2) USER CHƯA TỒN TẠI → TẠO MỚI
-      =============================== */
-      if (!savedUser) {
-        const desiredUsername =
-          data.username || (data.fullName ?? '').trim() || email.split('@')[0];
-        const username = await generateUniqueUsername(mgr, desiredUsername);
-
-        const verifyToken = this.generateVerifyToken();
-
-        savedUser = await mgr.save(
-          mgr.create(User, {
-            username,
-            email,
-            role: { id: 3 },
-            customer_type: customerType,
-            emailVerified: false,
-            verifyToken,
-          }),
-        );
-
-        // Gửi mail verify
-        /*   await this.emailQueueService.addVerifyEmailJob(email, verifyToken);
-          console.log("JOB SENT → EMAIL:", email, verifyToken); */
-
-        // Tạo giỏ hàng
-        await mgr.save(mgr.create(Cart, { user: savedUser }));
-
-        // Tạo profile
-        if (customerType === CustomerType.BUSINESS) {
-          await mgr.save(
-            mgr.create(UserProfileBusiness, {
-              user: savedUser,
-              company_name: data.companyName,
-              tax_id: data.taxId,
-              email: data.businessEmail,
-            }),
-          );
-        } else {
-          await mgr.save(
-            mgr.create(UserProfileIndividual, {
-              user: savedUser,
-              full_name: data.fullName ?? '',
-              ...(data.dateOfBirth ? { date_of_birth: new Date(data.dateOfBirth) } : {}),
-            }),
-          );
-        }
-
-        /* 🚨 User mới → CHẶN tạo đơn cho đến khi xác thực */
-        await qr.commitTransaction();
-
-        return {
-          user: savedUser,
-          order: null,
-          items: [],
-          message: 'Vui lòng kiểm tra email và xác thực tài khoản trước khi tạo đơn hàng.',
-        };
-      }
-
-      /* ===============================
-        3) USER ĐÃ TỒN TẠI & ĐÃ VERIFY
-           → ĐƯỢC TẠO ĐƠN HÀNG
-      =============================== */
-
-      if (!savedUser.addresses) savedUser.addresses = [];
-      const selectedAddress = await this.customerAddresses.resolveOrderAddress(
-        mgr,
-        savedUser.user_id,
-        customerId,
-        data.address,
-        data.customerAddressId,
-      );
-
-      const { order, items } = await this._createOrderProcess(
-        mgr,
-        savedUser,
-        data.items,
-        selectedAddress,
-        data.paymentMethod,
-        data.promotionId ?? undefined,
-      );
-      await this.emailQueueService.addOrderSuccessNotifyJob({
-        orderId: order.orderId,
-        totalAmount: order.totalAmount,
-        user: savedUser,
-      });
-
-      await qr.commitTransaction();
-      return { user: savedUser, order, items };
-    } catch (err) {
-      await qr.rollbackTransaction();
-      throw err;
-    } finally {
-      await qr.release();
-    }
-  }
-
-  /* ========== EXISTING USER RETRY PATH ========== */
-
-  private async createOrderForExistingEmail(data: CreateUserDto) {
-    const user = await this.usersRepository.findOne({
-      where: { email: data.email.trim().toLowerCase() },
-      relations: { addresses: true },
-    });
-
-    if (!user) throw new BadRequestException('Email conflict but user not found.');
-
-    const qr = this.dataSource.createQueryRunner();
-    await qr.connect();
-    await qr.startTransaction();
-
-    try {
-      const mgr = qr.manager;
-      const selectedAddress = await this.customerAddresses.resolveOrderAddress(
-        mgr,
-        user.user_id,
-        undefined,
-        data.address,
-      );
-
-      const { order, items } = await this._createOrderProcess(
-        mgr,
-        user,
-        data.items,
-        selectedAddress,
-        data.paymentMethod,
-      );
-
-      await qr.commitTransaction();
-      return { user, order, items };
-    } catch (err) {
-      await qr.rollbackTransaction();
-      throw err;
-    } finally {
-      await qr.release();
-    }
-  }
-
-  /* ========== CREATE ORDER LOGIC ========== */
-
-  private async _createOrderProcess(
-    mgr: EntityManager,
-    user: User,
-    itemsDto: any[],
-    shippingAddress: Address | null,
-    paymentMethod: PaymentMethod,
-    promotionId?: number,
-  ) {
-    /* ===============================
-       1) LOAD VARIANTS
-    =============================== */
-
-    const variantIds = itemsDto.map((i) => i.variantId);
-
-    const variants = await mgr.getRepository(ProductVariant).find({
-      where: { productDetailId: In(variantIds) },
-      relations: { product: true, prices: true },
-    });
-
-    const foundVariantIds = new Set(
-      variants.filter((v) => !v.deletedAt).map((v) => v.productDetailId),
-    );
-    const missing = variantIds.filter((id) => !foundVariantIds.has(id));
-
-    if (missing.length > 0) {
-      throw new BadRequestException(`Variant(s) not found: ${missing.join(', ')}`);
-    }
-
-    /* ===============================
-       2) LOAD COST PRICE
-    ================================ */
-
-    const costs = await mgr
-      .getRepository(InventoryReceiptItem)
-      .createQueryBuilder('iri')
-      .select('iri.product_detail_id', 'variantId')
-      .addSelect('iri.unit_cost', 'cost')
-      .where('iri.product_detail_id IN (:...variantIds)', { variantIds })
-      .orderBy('iri.created_at', 'DESC')
-      .getRawMany();
-
-    const costMap = new Map<number, number>();
-    console.log(costs);
-
-    for (const c of costs) {
-      if (!costMap.has(c.variantId)) {
-        costMap.set(c.variantId, Number(c.cost));
-      }
-    }
-    /* ===============================
-   3) MAP ORDER ITEMS
-================================ */
-
-    const itemsEntities = itemsDto.map((i) => {
-      const variant = variants.find((v) => v.productDetailId === i.variantId)!;
-
-      const dbPrice = pickActivePrice((variant as any).prices);
-
-      const finalPrice = i.pricePerUnit !== undefined ? Number(i.pricePerUnit) : Number(dbPrice);
-
-      if (!Number.isFinite(finalPrice)) {
-        throw new BadRequestException(`Không xác định được giá cho variant ${i.variantId}`);
-      }
-
-      const costPrice = costMap.get(i.variantId) ?? 0;
-
-      return mgr.create(OrderItem, {
-        variant,
-        quantity: Number(i.quantity),
-        pricePerUnit: finalPrice,
-        costPrice: costPrice, // ✅ thêm giá vốn
-        attributes: i.attributes || {},
-      });
-    });
-    /* ===============================
-       3) CALC SUBTOTAL
-    =============================== */
-
-    const subtotal = itemsEntities.reduce(
-      (sum, it) => sum + Number(it.pricePerUnit) * Number(it.quantity),
-      0,
-    );
-
-    if (subtotal <= 0) {
-      throw new BadRequestException('Subtotal không hợp lệ');
-    }
-
-    /* ===============================
-       4) VALIDATE PROMOTION
-    =============================== */
-
-    let promotion: Promotion | null = null;
-    let discountAmount = 0;
-
-    if (promotionId) {
-      promotion = await mgr.getRepository(Promotion).findOne({
-        where: {
-          id: promotionId,
-          isActive: true,
-        },
-        lock: { mode: 'pessimistic_write' }, // 🔒 chống race condition voucher
-      });
-
-      if (!promotion) {
-        throw new BadRequestException('Khuyến mãi không hợp lệ');
-      }
-
-      // 🎯 Giảm trên các dòng khớp type + ref_id (SKU / sản phẩm / danh mục / cả đơn);
-      // kiểm tra hiệu lực, số lượt (quantity), đơn tối thiểu.
-      const lines: PromotionLine[] = itemsEntities.map((it) => ({
-        productDetailId: it.variant!.productDetailId,
-        productId: it.variant!.productId,
-        categoryId: it.variant!.product?.categoryId ?? null,
-        amount: Number(it.pricePerUnit) * Number(it.quantity),
-      }));
-      try {
-        discountAmount = computeDiscount(promotion, lines).discountAmount;
-      } catch (error) {
-        throw new BadRequestException((error as Error).message);
-      }
-    }
-
-    /* ===============================
-       5) CREATE ORDER (ONLY ONCE)
-    =============================== */
-
-    const totalAmount = subtotal - discountAmount;
-
-    const savedOrder = await mgr.save(
-      mgr.create(Order, {
-        user,
-        subtotal,
-        discountAmount,
-        totalAmount,
-        status: 'Pending',
-        paymentMethod,
-        paymentStatus: 'Pending',
-        shippingAddress,
-        promotion,
-        promotionId: promotion?.id ?? null,
-      }),
-    );
-
-    /* ===============================
-       6) SAVE ORDER ITEMS
-    =============================== */
-
-    itemsEntities.forEach((it) => (it.order = savedOrder));
-    const savedItems = await mgr.save(itemsEntities);
-
-    /* ===============================
-       7) UPDATE VOUCHER USAGE
-    =============================== */
-
-    if (promotion) {
-      promotion.usedCount += 1;
-      await mgr.save(promotion);
-    }
-
-    return {
-      order: savedOrder,
-      items: savedItems,
-    };
+  /**
+   * Đặt hàng qua các endpoint cũ (/users/register*, /auth/register). Không tạo tài khoản: khách được
+   * lưu ở bảng customers (xem CheckoutService).
+   */
+  createUser(data: CheckoutDto, customerUserId?: number) {
+    return this.checkout.checkout(data, customerUserId);
   }
 
   /* ========= VERIFY EMAIL API ========= */
@@ -659,7 +222,6 @@ export class UsersService {
         'user.user_id',
         'user.username',
         'user.email',
-        'user.customer_type',
         'user.emailVerified',
         'user.createdAt',
         'role.id',

@@ -20,16 +20,20 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { OrdersService } from './orders.service';
-import { Order } from './entities/order.entity';
 import { Public } from '../auth/public.decorator';
-import { CreateOrderDto } from './dto/create-order.dto';
+import { CheckoutDto } from './dto/checkout.dto';
+import { CheckoutService } from './checkout.service';
+import { withOrderAlias } from './order-response';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import type { Request } from 'express';
 import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly checkoutService: CheckoutService,
+  ) {}
   @Get('overview')
   getOverview() {
     return this.ordersService.getOverview();
@@ -64,8 +68,8 @@ export class OrdersController {
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
   @Post()
-  create(@Body() body: CreateOrderDto, @Req() req: { user?: CheckoutPrincipal }) {
-    return this.ordersService.create(body, checkoutCustomerId(req.user));
+  create(@Body() body: CheckoutDto, @Req() req: { user?: CheckoutPrincipal }) {
+    return this.checkoutService.checkout(body, checkoutCustomerId(req.user));
   }
 
   @Get()
@@ -89,14 +93,14 @@ export class OrdersController {
 
   // ====== LẤY ORDER THEO ID (INT THUẦN) ======
   @Get(':id')
-  async findOne(@Param('id', ParseIntPipe) id: number): Promise<Order> {
-    return this.ordersService.findOne(id);
+  async findOne(@Param('id', ParseIntPipe) id: number) {
+    return withOrderAlias(await this.ordersService.findOne(id));
   }
 
   // ====== 🔥 API CHO MOMO (orderCode dạng: 186_1766...) ======
   @Public()
   @Get('by-code/:code')
-  async findByCode(@Param('code') code: string): Promise<Order> {
+  async findByCode(@Param('code') code: string) {
     // code = "186_1766396065561"
     const realOrderId = Number(code.split('_')[0]);
 
@@ -110,18 +114,20 @@ export class OrdersController {
       throw new NotFoundException('Order not found');
     }
 
-    return order;
+    return withOrderAlias(order);
   }
 
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('order.update')
   @Patch(':id/status')
-  updateStatus(
+  async updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: UpdateOrderStatusDto,
     @Req() req: Request,
   ) {
-    return this.ordersService.updateStatus(id, body.status, body.adminId, req);
+    return withOrderAlias(
+      await this.ordersService.updateStatus(id, body.status, body.adminId, req),
+    );
   }
 
   @Delete(':id')
@@ -140,7 +146,8 @@ export class OrdersController {
     }
 
     return {
-      orderId: order.orderId,
+      id: order.id,
+      orderId: order.id,
       paymentStatus: order.paymentStatus,
     };
   }

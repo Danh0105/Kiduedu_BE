@@ -1,25 +1,32 @@
 import type { Relation } from 'typeorm';
 import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { AuditEntity } from 'src/common/entities/base.entity';
-import { User } from 'src/users/entities/user.entity';
+import { Customer } from 'src/customers/entities/customer.entity';
 
 @Entity('customer_address')
-@Index('customer_address_user_id_idx', ['userId'])
-@Index('customer_address_default_user_id_idx', ['userId'], { unique: true, where: 'is_default' })
+@Index('customer_address_customer_id_idx', ['customerId'])
+@Index('customer_address_default_customer_id_idx', ['customerId'], {
+  unique: true,
+  where: 'is_default',
+})
 export class CustomerAddress extends AuditEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ name: 'user_id', type: 'int' })
-  userId: number;
+  @Column({ name: 'customer_id', type: 'int' })
+  customerId: number;
 
-  @ManyToOne(() => User, { nullable: false, onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'user_id' })
-  user: Relation<User>;
+  @ManyToOne(() => Customer, (customer) => customer.addresses, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({ name: 'customer_id' })
+  customer: Relation<Customer>;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   label: string | null;
 
+  /** Tên người nhận hàng. */
   @Column({ name: 'full_name', length: 100 })
   fullName: string;
 

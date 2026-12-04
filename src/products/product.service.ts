@@ -8,6 +8,7 @@ import { ProductDetailsService } from '../product-details/product-details.servic
 import { AuthUser, actorId, assertOwnerOrAdmin } from '../common/auth/ownership';
 import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
+import { sellPricesOnly } from 'src/product-details/price-types';
 
 /** ref_table của ảnh sản phẩm trong bảng images. */
 const PRODUCT_IMAGE_TABLE = 'products';
@@ -71,7 +72,7 @@ export class ProductService {
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
       .leftJoinAndSelect('p.variants', 'variant', 'variant.deletedAt IS NULL')
-      .leftJoinAndSelect('variant.prices', 'prices')
+      .leftJoinAndSelect('variant.prices', 'prices', "prices.priceType <> 'cost'")
       .leftJoinAndSelect('variant.inventory', 'inventory');
     if (publicOnly) qb.andWhere('(p.status & :visible) <> 0', { visible: ProductStatus.Visible });
     if (filters.status !== undefined) qb.andWhere('p.status = :status', { status: filters.status });
@@ -239,6 +240,7 @@ export class ProductService {
       },
     });
     if (!product) throw new NotFoundException('Product not found');
+    for (const variant of product.variants ?? []) variant.prices = sellPricesOnly(variant.prices);
     await this.attachImages([product]);
     return this.details.decorateProduct(product);
   }

@@ -122,7 +122,7 @@ export class VnpayService {
      * 4️⃣ FIND ORDER
      * ===================================================== */
     const order = await this.orderRepo.findOne({
-      where: { orderId: Number(orderId) },
+      where: { id: Number(orderId) },
     });
 
     if (!order) {

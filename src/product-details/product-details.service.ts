@@ -33,6 +33,7 @@ import {
   normalizeAttributeValues,
 } from './product-detail-eav';
 import { ListVariantsQuery } from 'src/product-variant/dto/list-variant-query.dto';
+import { PRICE_TYPES, sellPricesOnly } from './price-types';
 
 /** Body một product detail (nhận cả tên trường cũ variantId/variantName của FE cũ). */
 export interface DetailInput {
@@ -300,8 +301,12 @@ export class ProductDetailsService {
     for (const price of prices) {
       const value = Number(price?.price);
       const type = price?.priceType ?? 'base';
-      if (!Number.isFinite(value) || value < 0 || !['base', 'promo'].includes(type))
-        throw new BadRequestException('Giá bán không hợp lệ');
+      if (
+        !Number.isFinite(value) ||
+        value < 0 ||
+        !(PRICE_TYPES as readonly string[]).includes(type)
+      )
+        throw new BadRequestException('Giá không hợp lệ (loại giá: base, promo hoặc cost)');
       const startAt = price.startAt ? new Date(price.startAt) : new Date();
       const endAt = price.endAt ? new Date(price.endAt) : null;
       if (Number.isNaN(startAt.getTime()) || (endAt && Number.isNaN(endAt.getTime())))
@@ -663,6 +668,7 @@ export class ProductDetailsService {
     });
     return list.map((d) => ({
       ...d,
+      prices: sellPricesOnly(d.prices),
       attributes: this.formatAttributes(defs, d.attributeValues ?? []),
     }));
   }
@@ -729,11 +735,22 @@ export class ProductDetailsService {
     const cur = (await this.currentPrices([detailId])).get(detailId);
     return {
       ...d,
+      prices: sellPricesOnly(d.prices),
       attributes: this.formatAttributes(defs, d.attributeValues ?? []),
       currentPrice: cur?.price ?? null,
       currentPriceType: cur?.price_type ?? null,
       currency: cur?.currency_code ?? 'VND',
     };
+  }
+
+  /** Lịch sử giá vốn của SKU (chỉ cho người có quyền sửa sản phẩm). */
+  async costPrices(productId: number, detailId: number) {
+    const exists = await this.details.exists({ where: { productId, productDetailId: detailId } });
+    if (!exists) throw new NotFoundException('Không tìm thấy sản phẩm chi tiết');
+    return this.ds.getRepository(ProductDetailPrice).find({
+      where: { productDetailId: detailId, priceType: 'cost' },
+      order: { startAt: 'DESC' },
+    });
   }
 
   /** Giá bán hiện hành: promo đang hiệu lực, nếu không thì base. */
@@ -744,6 +761,7 @@ export class ProductDetailsService {
       `SELECT DISTINCT ON (p.product_detail_id) p.product_detail_id, p.price, p.price_type, p.currency_code
          FROM product_detail_prices p
         WHERE p.product_detail_id = ANY($1)
+          AND p.price_type IN ('base', 'promo')
           AND p.start_at <= NOW() AND (p.end_at IS NULL OR p.end_at > NOW())
         ORDER BY p.product_detail_id, CASE p.price_type WHEN 'promo' THEN 0 WHEN 'base' THEN 1 ELSE 2 END, p.start_at DESC`,
       [ids],

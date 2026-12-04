@@ -21,7 +21,7 @@ export class EmailQueueService {
   }
   async addOrderSuccessNotifyJob(order: any) {
     await this.emailQueue.add('sendOrderSuccessNotify', {
-      orderId: order.orderId,
+      orderId: order.orderId ?? order.id,
       total: order.totalAmount,
       userEmail: order.user.email,
     });

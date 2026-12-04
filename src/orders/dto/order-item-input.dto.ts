@@ -1,4 +1,4 @@
-import { IsInt, IsNumber, IsObject, IsOptional, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, Min } from 'class-validator';
 
 export class OrderItemInputDto {
   /** SKU = product_detail_id (bắt buộc). */
@@ -14,8 +14,4 @@ export class OrderItemInputDto {
   @IsNumber()
   @Min(0)
   pricePerUnit?: number;
-
-  @IsOptional()
-  @IsObject()
-  attributes?: Record<string, any>;
 }

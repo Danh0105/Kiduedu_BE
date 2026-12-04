@@ -4,6 +4,7 @@ import { UsersService } from '../users/users.service';
 import type { User } from '../users/entities/user.entity';
 import * as bcrypt from 'bcryptjs';
 import { PhoneAuthRateLimiter } from './phone-auth-rate-limiter';
+import { maskName } from 'src/common/mask-name';
 
 @Injectable()
 export class AuthService {
@@ -46,14 +47,8 @@ export class AuthService {
     const profile = await this.usersService.findCustomerPhoneProfile(phone);
     if (!profile) return { exists: false };
 
-    const words = profile.fullName?.trim().split(/\s+/).filter(Boolean);
-    if (!words?.length) return { exists: true };
-
-    const first = Array.from(words[0]);
-    const prefix = first.slice(0, first.length >= 5 ? 2 : 1).join('');
-    const suffix = first.length >= 4 ? first[first.length - 1] : '';
-    const initial = words.length > 1 ? ` ${Array.from(words[words.length - 1])[0]}` : '';
-    return { exists: true, displayName: `${prefix}***${suffix}${initial}` };
+    const displayName = maskName(profile.fullName);
+    return displayName ? { exists: true, displayName } : { exists: true };
   }
 
   async registerPhone(
