@@ -485,7 +485,8 @@ export class ProductService {
   }
   async buildHomeDataUltraFast() {
     const [newProducts, featuredProducts, promotionProducts] = await Promise.all([
-      this.list(1, 20, { newArrival: true }, true),
+      // "Mới về": mọi sản phẩm đang bật Hiển thị (đang bán), mới tạo trước — không cần cờ Mới.
+      this.list(1, 20, {}, true),
       this.list(1, 20, { featured: true }, true),
       this.list(1, 20, { discount: true }, true),
     ]);
