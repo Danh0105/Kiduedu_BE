@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { MomoService } from './momo.service';
 import { MomoIpnDto } from './momo.dto';
 
@@ -6,13 +6,16 @@ import { MomoIpnDto } from './momo.dto';
 export class MomoController {
   constructor(private readonly momoService: MomoService) {}
 
+  /** Tạo link MoMo cho đơn. Số tiền lấy từ đơn; field amount của FE cũ bị bỏ qua. */
   @Post('create-payment')
-  async createPayment(@Body() body: { amount: number; orderId: number }) {
-    return this.momoService.createPayment(body.amount, body.orderId);
+  createPayment(@Body() body: { orderId: number | string }) {
+    return this.momoService.createPayment(Number(body?.orderId));
   }
+
+  /** IPN từ MoMo. Lỗi → 4xx để MoMo gửi lại. */
   @Post('payment-notify')
   @HttpCode(204)
   async momoIpn(@Body() body: MomoIpnDto) {
-    await this.momoService.handlePaymentNotify(body);
+    await this.momoService.processIpn(body);
   }
 }

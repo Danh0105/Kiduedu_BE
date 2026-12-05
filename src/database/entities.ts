@@ -21,6 +21,7 @@ import { InventoryTransferItem } from '../inventory-transfer/entities/inventory-
 import { InventoryTransfer } from '../inventory-transfer/entities/inventory-transfer.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
 import { Order } from '../orders/entities/order.entity';
+import { Payment } from '../payments/payment.entity';
 import { Participant } from '../participants/participant.entity';
 import { Permission } from '../permission/entities/permission.entity';
 import { Policy } from '../policy/policy.entity';
@@ -71,6 +72,7 @@ export const DATABASE_ENTITIES = [
   InventoryTransfer,
   OrderItem,
   Order,
+  Payment,
   Participant,
   Permission,
   Policy,
