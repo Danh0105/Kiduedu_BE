@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   Min,
@@ -13,7 +14,7 @@ import {
 
 export class ReceiptQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) warehouseId?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) supplierId?: number;
+  @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
   @IsOptional() @IsIn(['import', 'export']) type?: 'import' | 'export';

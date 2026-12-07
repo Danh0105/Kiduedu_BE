@@ -10,7 +10,7 @@ export interface InventoryMovement {
   type: 'import' | 'export';
   date: Date;
   warehouseId?: number;
-  supplierId?: number | null;
+  supplierId?: string | null;
   referenceNo?: string;
   note?: string;
   items: { variantId: number; quantity: number; unitCost: number }[];

@@ -5,8 +5,8 @@ import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('suppliers')
 export class Supplier extends AuditEntity {
-  @PrimaryGeneratedColumn({ name: 'supplier_id' })
-  supplierId: number;
+  @PrimaryGeneratedColumn('uuid', { name: 'supplier_id' })
+  supplierId: string;
 
   @Column({ name: 'supplier_name', length: 255 })
   supplierName: string;

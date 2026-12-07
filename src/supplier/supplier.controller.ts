@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Get,
   Param,
-  ParseIntPipe,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -57,14 +57,14 @@ export class SupplierController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: { user?: AuthUser }) {
+  findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user?: AuthUser }) {
     requireAny(req.user, ['supplier.read', 'inventory.read']);
     return this.supplierService.findOne(id, req.user);
   }
 
   @Patch(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateSupplierDto,
     @Req() req: { user?: AuthUser },
   ) {
@@ -73,7 +73,7 @@ export class SupplierController {
   }
 
   @Delete(':id')
-  remove(@Param('id', ParseIntPipe) id: number, @Req() req: { user?: AuthUser }) {
+  remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user?: AuthUser }) {
     requireAny(req.user, ['supplier.delete']);
     return this.supplierService.remove(id, req.user);
   }

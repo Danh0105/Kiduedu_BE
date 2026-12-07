@@ -14,7 +14,8 @@ import { UpdateSupplierDto } from './dto/update-supplier.dto';
 /**
  * Nhà cung cấp theo cửa hàng:
  * - Chủ cửa hàng (role STORE) chỉ thấy / sửa / xoá nhà cung cấp mình tạo (created_by = mình).
- * - Admin / staff thấy tất cả (lọc được theo createdBy; 'none' = của Kidoedu, created_by NULL).
+ * - Admin / staff thấy tất cả; createdBy=none → của Kidoedu (created_by NULL hoặc do admin/staff tạo),
+ *   createdBy=<user id> → của cửa hàng đó. Response có storeId (null = Kidoedu) + ownerName.
  * - Email không trùng trong phạm vi một chủ sở hữu.
  */
 @Injectable()
@@ -43,7 +44,7 @@ export class SupplierService {
   private async assertEmailFree(
     email: string | null | undefined,
     owner: number | null,
-    exceptId?: number,
+    exceptId?: string,
   ) {
     if (!email) return;
     const qb = this.supplierRepository
@@ -74,14 +75,22 @@ export class SupplierService {
     const qb = this.supplierRepository
       .createQueryBuilder('s')
       .leftJoin('users', 'u', 'u.user_id = s.created_by')
-      .addSelect(['u.username AS owner_username', 'u.email AS owner_email'])
+      .leftJoin('roles', 'ur', 'ur.id = u.role_id')
+      .addSelect([
+        'u.username AS owner_username',
+        'u.email AS owner_email',
+        'ur.name AS owner_role',
+      ])
       .orderBy('s.createdAt', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit);
 
+    // Admin / staff: createdBy='none' → của Kidoedu (không do tài khoản STORE tạo, kể cả admin/staff tạo);
+    // createdBy=<user id> → của một cửa hàng; bỏ trống → tất cả.
     const scope = this.storeScope(user);
     if (scope != null) qb.andWhere('s.createdBy = :scope', { scope });
-    else if (query.createdBy === 'none') qb.andWhere('s.createdBy IS NULL');
+    else if (query.createdBy === 'none')
+      qb.andWhere("(s.createdBy IS NULL OR ur.name IS NULL OR upper(ur.name) <> 'STORE')");
     else if (Number(query.createdBy) > 0)
       qb.andWhere('s.createdBy = :cb', { cb: Number(query.createdBy) });
 
@@ -93,20 +102,29 @@ export class SupplierService {
     }
     const total = await qb.clone().offset(undefined).limit(undefined).orderBy().getCount();
     const { entities, raw } = await qb.getRawAndEntities();
-    const owners = new Map<number, string | null>(
-      raw.map((r: Record<string, unknown>) => [
-        Number(r.s_supplier_id),
+    // Chỉ nhà cung cấp do tài khoản STORE tạo mới "thuộc cửa hàng"; admin/staff tạo = của Kidoedu.
+    const stores = new Map<string, string | null>();
+    for (const r of raw as Record<string, unknown>[]) {
+      const role = typeof r.owner_role === 'string' ? r.owner_role : '';
+      if (role.toUpperCase() !== 'STORE') continue;
+      stores.set(
+        String(r.s_supplier_id),
         (r.owner_username as string) ?? (r.owner_email as string) ?? null,
-      ]),
-    );
-    const data = entities.map((s) => ({
-      ...s,
-      ownerName: s.createdBy == null ? null : (owners.get(s.supplierId) ?? null),
-    }));
+      );
+    }
+    const data = entities.map((s) => {
+      const store = stores.has(s.supplierId);
+      return {
+        ...s,
+        /** user id của cửa hàng sở hữu; null = của Kidoedu */
+        storeId: store ? s.createdBy : null,
+        ownerName: store ? (stores.get(s.supplierId) ?? null) : null,
+      };
+    });
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
-  async findOne(id: number, user?: AuthUser) {
+  async findOne(id: string, user?: AuthUser) {
     const supplier = await this.supplierRepository.findOne({ where: { supplierId: id } });
     const scope = this.storeScope(user);
     // Cửa hàng không thấy nhà cung cấp của người khác → coi như không tồn tại.
@@ -116,7 +134,7 @@ export class SupplierService {
     return supplier;
   }
 
-  async update(id: number, dto: UpdateSupplierDto, user?: AuthUser) {
+  async update(id: string, dto: UpdateSupplierDto, user?: AuthUser) {
     const supplier = await this.findOne(id, user);
     const data = this.normalize(dto);
     if ('supplierName' in dto && !data.supplierName)
@@ -128,7 +146,7 @@ export class SupplierService {
     return this.supplierRepository.save(supplier);
   }
 
-  async remove(id: number, user?: AuthUser) {
+  async remove(id: string, user?: AuthUser) {
     const supplier = await this.findOne(id, user);
     const [{ n }] = await this.supplierRepository.query(
       'SELECT count(*)::int AS n FROM inventory_receipts WHERE supplier_id = $1',

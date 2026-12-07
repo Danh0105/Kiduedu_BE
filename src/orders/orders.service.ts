@@ -162,7 +162,7 @@ export class OrdersService {
     const receipt = manager.getRepository(InventoryReceipt).create({
       receiptCode: `XK-${order.id}-${Date.now()}`,
       receiptDate: new Date(),
-      supplierId: 0,
+      supplierId: null,
       referenceNo: `ORDER-${order.id}`,
       note: 'Xuất kho theo đơn hàng',
       totalAmount: 0,
@@ -201,7 +201,7 @@ export class OrdersService {
     const receipt = manager.getRepository(InventoryReceipt).create({
       receiptCode: `NT-${order.id}-${Date.now()}`,
       receiptDate: new Date(),
-      supplierId: 0,
+      supplierId: null,
       referenceNo: `ORDER-${order.id}`,
       note: 'Hoàn tồn do huỷ đơn hàng',
       totalAmount: 0,

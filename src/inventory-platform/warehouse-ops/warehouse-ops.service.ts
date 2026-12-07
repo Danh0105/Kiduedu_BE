@@ -785,7 +785,7 @@ export class WarehouseOpsService {
       receiptId: Number(r.receipt_id),
       receiptCode: r.receipt_code,
       receivedAt: r.receipt_date,
-      supplierId: r.supplier_id == null ? null : Number(r.supplier_id),
+      supplierId: (r.supplier_id as string | null) ?? null,
       supplierName: r.supplier_name ?? null,
       quantity: Number(r.quantity),
       unitCost: toNum(r.unit_cost),

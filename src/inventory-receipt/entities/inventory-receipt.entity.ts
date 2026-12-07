@@ -33,11 +33,11 @@ export class InventoryReceipt extends AuditEntity {
   })
   receiptDate: Date | null; // hoặc Date
 
-  @Column('int', {
+  @Column('uuid', {
     name: 'supplier_id',
     nullable: true,
   })
-  supplierId: number | null;
+  supplierId: string | null;
 
   @Column('varchar', {
     name: 'reference_no',

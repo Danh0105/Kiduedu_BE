@@ -10,6 +10,7 @@ import {
   Matches,
   MaxLength,
   IsIn,
+  IsUUID,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 export class ReceiptItemDto {
@@ -38,7 +39,7 @@ export class CreateReceiptDto {
   @IsOptional() @IsString() @MaxLength(100) referenceNo?: string;
   @IsOptional() @IsString() note?: string;
   @Type(() => Number) @IsInt() @Min(1) warehouseId: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) supplierId?: number;
+  @IsOptional() @IsUUID() supplierId?: string;
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

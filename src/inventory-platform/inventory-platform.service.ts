@@ -49,7 +49,7 @@ interface LineCtx {
   warehouses: Record<string, number>;
 }
 
-const supplierCode = (supplierId?: number | null) =>
+const supplierCode = (supplierId?: string | null) =>
   supplierId ? `KD-SUP-${supplierId}` : undefined;
 
 /**
@@ -231,7 +231,7 @@ export class InventoryPlatformService implements OnModuleInit {
   async createReceipt(
     dto: {
       warehouseId: number;
-      supplierId?: number;
+      supplierId?: string;
       note?: string;
       receiptCode?: string;
       reasonCode?: string;
