@@ -10,8 +10,12 @@ describe('ProductService image updates (bảng images dùng chung)', () => {
   const img = (id: number, url: string) =>
     ({ id, refTable: 'products', refId: 10, url, status: 'USE' }) as Image;
 
-  const buildService = (currentImages: Image[], image: string | null = null) => {
-    const product = { productId: 10, status: 4, image } as Product;
+  const buildService = (
+    currentImages: Image[],
+    image: string | null = null,
+    categoryId: number | null = 5,
+  ) => {
+    const product = { productId: 10, status: 4, image, categoryId } as Product;
     const saved: Image[] = [];
     const manager = {
       findOne: jest.fn(async (entity: unknown) => (entity === Product ? product : null)),
@@ -128,5 +132,38 @@ describe('ProductService image updates (bảng images dùng chung)', () => {
         user: { user_id: 8, role: { id: 3, name: 'staff' } },
       }),
     ).rejects.toThrow('Chỉ admin hoặc người tạo');
+  });
+
+  describe('danh mục bắt buộc', () => {
+    it('tạo sản phẩm không có danh mục → 400', async () => {
+      const { service } = buildService([]);
+      await expect(service.create({ productName: 'A' }, [], req)).rejects.toThrow(
+        'Sản phẩm phải thuộc một danh mục',
+      );
+    });
+
+    it('sửa: gửi categoryId rỗng → 400', async () => {
+      const { service } = buildService([]);
+      await expect(service.update(10, { categoryId: '' }, [], req)).rejects.toThrow(
+        'Sản phẩm phải thuộc một danh mục',
+      );
+    });
+
+    it('sửa sản phẩm cũ chưa có danh mục mà không chọn → 400', async () => {
+      const { service } = buildService([], null, null);
+      await expect(service.update(10, { productName: 'B' }, [], req)).rejects.toThrow(
+        'Sản phẩm phải thuộc một danh mục',
+      );
+    });
+
+    it('sửa: danh mục không tồn tại → 400', async () => {
+      const { service, manager } = buildService([]);
+      manager.query.mockImplementation(async (sql: unknown) =>
+        String(sql).includes('FROM categories') ? [] : [{ created_by: 7 }],
+      );
+      await expect(service.update(10, { categoryId: 99 }, [], req)).rejects.toThrow(
+        'Danh mục không tồn tại',
+      );
+    });
   });
 });

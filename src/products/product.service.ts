@@ -11,6 +11,13 @@ import slugify from 'slugify';
 import { sellPricesOnly } from 'src/product-details/price-types';
 import { loadProductTags, parseTagNames, setProductTags } from '../tags/product-tags';
 
+/** Sản phẩm bắt buộc thuộc một danh mục. */
+const CATEGORY_REQUIRED = 'Sản phẩm phải thuộc một danh mục';
+async function assertCategory(m: EntityManager, categoryId: number | null | undefined) {
+  const [row] = await m.query('SELECT 1 FROM categories WHERE category_id = $1', [categoryId]);
+  if (!row) throw new BadRequestException('Danh mục không tồn tại');
+}
+
 /** ref_table của ảnh sản phẩm trong bảng images. */
 const PRODUCT_IMAGE_TABLE = 'products';
 
@@ -270,8 +277,15 @@ export class ProductService {
         throw new BadRequestException('Invalid product status');
       data.status = status;
     }
-    if (body.categoryId !== undefined || body.category_id !== undefined)
-      data.categoryId = Number(body.categoryId ?? body.category_id);
+    if (body.categoryId !== undefined || body.category_id !== undefined) {
+      const raw = body.categoryId ?? body.category_id;
+      if (raw === null || raw === '' || raw === 'null')
+        throw new BadRequestException(CATEGORY_REQUIRED);
+      const categoryId = Number(raw);
+      if (!Number.isInteger(categoryId) || categoryId <= 0)
+        throw new BadRequestException('Danh mục không hợp lệ');
+      data.categoryId = categoryId;
+    }
     for (const key of ['userManual', 'cautionNotes'])
       if (body[key] !== undefined) {
         try {
@@ -303,9 +317,11 @@ export class ProductService {
     fields.slug ??= slugify(fields.productName, { lower: true, strict: true, locale: 'vi' });
     const creator = actorId(user);
     if (creator) Object.assign(fields, { createdBy: creator, updatedBy: creator });
+    if (!fields.categoryId) throw new BadRequestException(CATEGORY_REQUIRED);
     const tagNames = parseTagNames(body.tags);
     let touched: number[] = [];
     const created = await this.ds.transaction(async (manager) => {
+      await assertCategory(manager, fields.categoryId);
       const product = await manager.save(manager.create(Product, fields));
       const urls: string[] = [];
       for (const image of images) urls.push(await this.fileUrl(image.file));
@@ -343,7 +359,10 @@ export class ProductService {
         [id],
       );
       assertOwnerOrAdmin(user, owner?.created_by, 'sản phẩm này');
-      manager.merge(Product, product, this.productFields(body, product.status));
+      const fields = this.productFields(body, product.status);
+      if (fields.categoryId) await assertCategory(manager, fields.categoryId);
+      manager.merge(Product, product, fields);
+      if (!product.categoryId) throw new BadRequestException(CATEGORY_REQUIRED);
       await manager.save(product);
       await this.updateImages(manager, product, body, files, actorId(user));
       if (tagNames) await setProductTags(manager, id, tagNames, actorId(user));
