@@ -40,11 +40,23 @@ export class TagsController {
     return this.service.findOne(id);
   }
 
+  /** body { name } — "A, B" tạo 2 tag. Trả mảng tag đã tạo. */
+  @Post()
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('product.attribute.manage')
+  create(@Body('name') name: unknown, @Req() req) {
+    return this.service.create(name, actor(req));
+  }
+
   /** body { name?, status? } */
   @Patch(':id')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body: { name?: string; status?: number }, @Req() req) {
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { name?: string; status?: number },
+    @Req() req,
+  ) {
     return this.service.update(id, body ?? {}, actor(req));
   }
 

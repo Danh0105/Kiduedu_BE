@@ -76,11 +76,40 @@ export class TagsService {
         [id],
       );
     if (!r) throw new NotFoundException('Không tìm thấy tag');
-    return { id: r.id, name: r.name, status: Number(r.status), productCount: Number(r.product_count) };
+    return {
+      id: r.id,
+      name: r.name,
+      status: Number(r.status),
+      productCount: Number(r.product_count),
+    };
   }
 
   findOne(id: number) {
     return this.get(this.ds.manager, id);
+  }
+
+  /** Tạo tag (tách theo dấu phẩy nếu nhập nhiều). Tên đã có → 409. */
+  async create(rawName: unknown, actor: number | null) {
+    const names = splitTagName(String(rawName ?? ''));
+    if (!names.length) throw new BadRequestException('Tên tag là bắt buộc');
+    names.forEach(checkName);
+    return this.ds.transaction(async (m) => {
+      const dups: { name: string }[] = await m.query(
+        'SELECT name FROM tags WHERE lower(name) = ANY($1::text[])',
+        [names.map((n) => n.toLowerCase())],
+      );
+      if (dups.length)
+        throw new ConflictException(`Tag đã tồn tại: ${dups.map((d) => d.name).join(', ')}`);
+      const created: TagRow[] = [];
+      for (const name of names) {
+        const [row]: { id: number }[] = await m.query(
+          'INSERT INTO tags (name, created_by, updated_by) VALUES ($1, $2, $2) RETURNING id',
+          [name, actor],
+        );
+        created.push(await this.get(m, row.id));
+      }
+      return created;
+    });
   }
 
   /** Đổi tên / ẩn-hiện. Tên trùng tag khác → 409 (dùng gộp). */
@@ -172,7 +201,8 @@ export class TagsService {
       if (names.length < 2) throw new BadRequestException('Cần ít nhất 2 tên để tách tag');
       const targetIds: number[] = [];
       for (const name of names) {
-        if (key(name) === key(tag.name)) throw new BadRequestException('Tên mới trùng tên tag đang tách');
+        if (key(name) === key(tag.name))
+          throw new BadRequestException('Tên mới trùng tên tag đang tách');
         const [row]: { id: number }[] = await m.query(
           `INSERT INTO tags (name, created_by, updated_by) VALUES ($1, $2, $2)
            ON CONFLICT ((lower(name))) DO UPDATE SET status = 1, updated_at = now()
