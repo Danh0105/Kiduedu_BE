@@ -137,16 +137,14 @@ describe('CustomersService (domain)', () => {
     expect(customers.rows).toHaveLength(1);
   });
 
-  it('upgrades a profile to business when company details are sent', async () => {
+  it('upgrades a profile to business when ordering as a business', async () => {
     const { manager, service } = setup([{ phone: '0912345678', fullName: 'An' }]);
     await expect(
       service.findOrCreateByPhone(manager, {
         phone: '0912345678',
         customerType: CustomerType.BUSINESS,
-        companyName: 'Kido',
-        taxId: '0101',
       }),
-    ).resolves.toMatchObject({ customerType: 'business', companyName: 'Kido', taxId: '0101' });
+    ).resolves.toMatchObject({ customerType: 'business' });
   });
 
   it('attaches a new account to the guest profile with the same phone', async () => {

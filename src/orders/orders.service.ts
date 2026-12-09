@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
 
-import { Order } from './entities/order.entity';
+import { Order, legacyShippingAddress } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { OrderStatus } from './order-status.enum';
 import { canTransition } from './order-transition.rule';
@@ -252,7 +252,6 @@ export class OrdersService {
       .leftJoin('o.items', 'oi')
       .leftJoin('oi.variant', 'v')
       .leftJoin('v.product', 'pr')
-      .leftJoin('o.shippingAddress', 'sa')
       .select([
         'o.id',
         'o.subtotal',
@@ -262,6 +261,19 @@ export class OrdersService {
         'o.paymentMethod',
         'o.paymentStatus',
         'o.orderDate',
+        'o.recipientName',
+        'o.recipientPhone',
+        'o.fullAddress',
+        'o.ward',
+        'o.district',
+        'o.city',
+        'o.taxInformationId',
+        'o.invoiceBuyerType',
+        'o.invoiceName',
+        'o.invoiceTaxCode',
+        'o.invoiceAddress',
+        'o.invoiceEmail',
+        'o.invoiceBuyerName',
 
         'u.user_id',
         'u.username',
@@ -272,9 +284,6 @@ export class OrdersService {
         'c.phone',
         'c.email',
         'c.customerType',
-        'c.companyName',
-        'c.taxId',
-        'c.invoiceEmail',
 
         'oi.id',
         'oi.quantity',
@@ -288,13 +297,6 @@ export class OrdersService {
         'pr.productId',
         'pr.productName',
         'pr.image',
-
-        'sa.full_name',
-        'sa.phone_number',
-        'sa.street',
-        'sa.ward',
-        'sa.district',
-        'sa.city',
       ])
       .orderBy('o.orderDate', 'DESC');
 
@@ -336,7 +338,7 @@ export class OrdersService {
 
     if (filters?.q) {
       qb.andWhere(
-        `(CAST(o.id AS TEXT) ILIKE :q OR c.fullName ILIKE :q OR c.phone ILIKE :q OR u.username ILIKE :q OR u.email ILIKE :q)`,
+        `(CAST(o.id AS TEXT) ILIKE :q OR c.fullName ILIKE :q OR c.phone ILIKE :q OR o.recipientName ILIKE :q OR o.recipientPhone ILIKE :q OR o.invoiceTaxCode ILIKE :q OR o.invoiceName ILIKE :q OR u.username ILIKE :q OR u.email ILIKE :q)`,
         { q: `%${filters.q}%` },
       );
     }
@@ -377,22 +379,23 @@ export class OrdersService {
         customerType: order.customer?.customerType,
 
         business:
-          order.customer?.customerType === 'business'
+          order.invoiceBuyerType === 'company'
             ? {
-                companyName: order.customer.companyName,
-                taxId: order.customer.taxId,
-                businessEmail: order.customer.invoiceEmail,
+                companyName: order.invoiceName,
+                taxId: order.invoiceTaxCode,
+                businessEmail: order.invoiceEmail,
               }
             : null,
       },
-      shippingAddress: {
-        fullName: order.shippingAddress?.full_name,
-        phoneNumber: order.shippingAddress?.phone_number,
-        street: order.shippingAddress?.street,
-        ward: order.shippingAddress?.ward,
-        district: order.shippingAddress?.district,
-        city: order.shippingAddress?.city,
-      },
+      recipientName: order.recipientName,
+      recipientPhone: order.recipientPhone,
+      fullAddress: order.fullAddress,
+      ward: order.ward,
+      district: order.district,
+      city: order.city,
+      invoice: invoiceOf(order),
+      /** @deprecated Admin cũ; dùng recipientName / recipientPhone / fullAddress. */
+      shippingAddress: legacyShippingAddress(order),
       items: order.items?.map((item) => ({
         id: item.id,
         orderItemId: item.id,
@@ -449,7 +452,6 @@ export class OrdersService {
       where: { id: code },
       relations: {
         items: { variant: { product: true } },
-        shippingAddress: true,
         user: true,
         customer: true,
       },
@@ -769,4 +771,29 @@ export class OrdersService {
       [variantId],
     );
   }
+}
+
+/** Thông tin xuất hoá đơn đã chụp trên đơn; null = khách không lấy hoá đơn. */
+export function invoiceOf(
+  o: Pick<
+    Order,
+    | 'taxInformationId'
+    | 'invoiceBuyerType'
+    | 'invoiceName'
+    | 'invoiceTaxCode'
+    | 'invoiceAddress'
+    | 'invoiceEmail'
+    | 'invoiceBuyerName'
+  >,
+) {
+  if (!o.invoiceName) return null;
+  return {
+    taxInformationId: o.taxInformationId,
+    buyerType: o.invoiceBuyerType,
+    name: o.invoiceName,
+    taxCode: o.invoiceTaxCode,
+    address: o.invoiceAddress,
+    email: o.invoiceEmail,
+    buyerName: o.invoiceBuyerName,
+  };
 }

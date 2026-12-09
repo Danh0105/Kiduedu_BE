@@ -24,6 +24,7 @@ export interface CustomerSummary {
   email: string | null;
   phoneNumber: string | null;
   customerType: CustomerType;
+  /** Từ thông tin xuất hoá đơn mặc định (tax_information). */
   companyName: string | null;
   taxId: string | null;
   emailVerified: boolean;
@@ -40,6 +41,16 @@ interface CustomerDetail extends CustomerSummary {
     taxId: string | null;
     email: string | null;
   } | null;
+  taxInformation: {
+    id: number;
+    buyerType: string;
+    name: string;
+    taxCode: string | null;
+    address: string | null;
+    email: string | null;
+    buyerName: string | null;
+    isDefault: boolean;
+  }[];
   addresses: {
     addressId: number;
     label: string | null;
@@ -68,9 +79,6 @@ export interface CustomerInput {
   email?: string | null;
   customerType?: CustomerType;
   dateOfBirth?: string | null;
-  companyName?: string | null;
-  taxId?: string | null;
-  invoiceEmail?: string | null;
   source?: CustomerSource;
 }
 
@@ -83,8 +91,8 @@ const CUSTOMER_COLUMNS = `
   COALESCE(c.email, u.email) AS email,
   c.phone AS "phoneNumber",
   c.customer_type AS "customerType",
-  c.company_name AS "companyName",
-  c.tax_id AS "taxId",
+  ti.name AS "companyName",
+  ti.tax_code AS "taxId",
   COALESCE(u.email_verified, false) AS "emailVerified",
   c.created_at AS "createdAt"
 `;
@@ -92,6 +100,7 @@ const CUSTOMER_COLUMNS = `
 const CUSTOMER_JOINS = `
   FROM customers c
   LEFT JOIN users u ON u.user_id = c.user_id
+  LEFT JOIN tax_information ti ON ti.customer_id = c.id AND ti.is_default
 `;
 
 const ORDER_METRICS = `
@@ -133,7 +142,10 @@ export class CustomersService {
         ${CUSTOMER_JOINS}
         WHERE ($2::text IS NULL OR (
           c.full_name ILIKE $2 OR c.phone ILIKE $2 OR c.email ILIKE $2
-          OR c.company_name ILIKE $2 OR c.tax_id ILIKE $2
+          OR EXISTS (
+            SELECT 1 FROM tax_information t
+            WHERE t.customer_id = c.id AND (t.name ILIKE $2 OR t.tax_code ILIKE $2)
+          )
           OR u.username ILIKE $2 OR u.email ILIKE $2
           OR EXISTS (
             SELECT 1 FROM customer_address a
@@ -191,8 +203,15 @@ export class CustomersService {
             json_build_object('fullName', c.full_name, 'dateOfBirth', c.date_of_birth)
           END AS "profileIndividual",
           CASE WHEN c.customer_type = 'business' THEN
-            json_build_object('companyName', c.company_name, 'taxId', c.tax_id, 'email', c.invoice_email)
+            json_build_object('companyName', ti.name, 'taxId', ti.tax_code, 'email', ti.email)
           END AS "profileBusiness",
+          COALESCE((
+            SELECT json_agg(json_build_object(
+              'id', t.id, 'buyerType', t.buyer_type, 'name', t.name, 'taxCode', t.tax_code,
+              'address', t.address, 'email', t.email, 'buyerName', t.buyer_name, 'isDefault', t.is_default
+            ) ORDER BY t.is_default DESC, t.created_at DESC, t.id DESC)
+            FROM tax_information t WHERE t.customer_id = c.id
+          ), '[]'::json) AS "taxInformation",
           shipping.addresses,
           COALESCE((
             SELECT json_agg(recent ORDER BY recent."createdAt" DESC, recent.id DESC)
@@ -284,7 +303,8 @@ export class CustomersService {
 
   /**
    * Tìm hồ sơ theo SĐT (đã chuẩn hoá), chưa có thì tạo. Hồ sơ có sẵn giữ tên cũ; chỉ bổ sung
-   * email/ngày sinh còn trống và cập nhật thông tin doanh nghiệp khi khách gửi lên.
+   * email/ngày sinh còn trống; khách đặt với tư cách doanh nghiệp thì chuyển loại khách sang business.
+   * Thông tin xuất hoá đơn lưu ở tax_information (TaxInformationService).
    */
   async findOrCreateByPhone(m: EntityManager, input: CustomerInput): Promise<Customer> {
     const repo = m.getRepository(Customer);
@@ -297,13 +317,10 @@ export class CustomersService {
       return repo.save(
         repo.create({
           phone: input.phone,
-          fullName: clean(input.fullName) ?? clean(input.companyName) ?? input.phone,
+          fullName: clean(input.fullName) ?? input.phone,
           email,
           customerType: input.customerType ?? CustomerType.INDIVIDUAL,
           dateOfBirth: clean(input.dateOfBirth),
-          companyName: business ? clean(input.companyName) : null,
-          taxId: business ? clean(input.taxId) : null,
-          invoiceEmail: business ? (clean(input.invoiceEmail) ?? email) : null,
           source: input.source ?? 'guest',
           userId: null,
         }),
@@ -314,11 +331,8 @@ export class CustomersService {
     if (!existing.email && email) patch.email = email;
     if (!existing.dateOfBirth && clean(input.dateOfBirth))
       patch.dateOfBirth = clean(input.dateOfBirth);
-    if (business && (clean(input.companyName) || clean(input.taxId))) {
+    if (business && existing.customerType !== CustomerType.BUSINESS) {
       patch.customerType = CustomerType.BUSINESS;
-      patch.companyName = clean(input.companyName) ?? existing.companyName;
-      patch.taxId = clean(input.taxId) ?? existing.taxId;
-      patch.invoiceEmail = clean(input.invoiceEmail) ?? existing.invoiceEmail;
     }
     return Object.keys(patch).length ? repo.save(repo.merge(existing, patch)) : existing;
   }

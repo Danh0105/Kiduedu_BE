@@ -795,9 +795,9 @@ export class WarehouseOpsService {
   private async orderRows(ids: number[]) {
     if (!ids.length) return [];
     const rows = await this.dataSource.query(
-      `SELECT o.id AS order_id, o.status, o.created_at, o.updated_at, a.full_name, a.phone_number,
+      `SELECT o.id AS order_id, o.status, o.created_at, o.updated_at, o.recipient_name AS full_name, o.recipient_phone AS phone_number,
                 COALESCE(c.email, u.email) AS email
-         FROM orders o LEFT JOIN addresses a ON a.address_id = o.shipping_address_id
+         FROM orders o
          LEFT JOIN customers c ON c.id = o.customer_id
          LEFT JOIN users u ON u.user_id = o.user_id WHERE o.id = ANY($1) ORDER BY o.id`,
       [ids],

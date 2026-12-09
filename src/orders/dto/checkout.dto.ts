@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import { CustomerType } from 'src/customers/entities/customer.entity';
 import { OrderItemInputDto } from './order-item-input.dto';
+import { OrderInvoiceDto } from 'src/tax-information/dto/tax-information.dto';
 
 export enum PaymentMethod {
   MOMO = 'momo',
@@ -74,6 +75,7 @@ export class CheckoutDto {
   @IsString()
   dateOfBirth?: string;
 
+  /** @deprecated dùng invoice. FE cũ: tên công ty (khách doanh nghiệp). */
   @IsOptional()
   @IsString()
   companyName?: string;
@@ -114,4 +116,10 @@ export class CheckoutDto {
   @IsNumber()
   @Min(0)
   promotionId?: number;
+
+  /** Xuất hoá đơn VAT: chọn thông tin có sẵn (taxInformationId) hoặc nhập mới. Không gửi = không lấy hoá đơn. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OrderInvoiceDto)
+  invoice?: OrderInvoiceDto;
 }

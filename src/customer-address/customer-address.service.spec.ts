@@ -1,7 +1,6 @@
 import { jest } from '@jest/globals';
 import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
-import { Address } from 'src/users/entities/address.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import type { CustomersService } from 'src/customers/customers.service';
 import { CustomerAddressService } from './customer-address.service';
@@ -48,14 +47,9 @@ describe('CustomerAddressService', () => {
     update: jest.fn(),
     remove: jest.fn(),
   };
-  const snapshots = {
-    create: jest.fn((value: Partial<Address>) => Object.assign(new Address(), value)),
-    save: jest.fn(async (row: Address) => Object.assign(row, { addressId: 91 })),
-  };
   const customerRows = { findOne: jest.fn<() => Promise<{ id: number } | null>>() };
   const getRepository = (entity: unknown) => {
     if (entity === Customer) return customerRows;
-    if (entity === Address) return snapshots;
     return repo;
   };
   const manager = { getRepository } as unknown as EntityManager;
@@ -134,19 +128,23 @@ describe('CustomerAddressService', () => {
 
   it('snapshots an owned saved address for the order', async () => {
     repo.findOneBy.mockResolvedValue(address(3));
-    await expect(
-      service.resolveOrderAddress(manager, customerId, undefined, 3),
-    ).resolves.toMatchObject({ ...manual, addressId: 91 });
+    await expect(service.resolveOrderAddress(manager, customerId, undefined, 3)).resolves.toEqual({
+      recipientName: 'Nguyễn An',
+      recipientPhone: '+84912345678',
+      fullAddress: '12 Nguyễn Huệ, Bến Nghé, Quận 1, TP Hồ Chí Minh',
+      ward: 'Bến Nghé',
+      district: 'Quận 1',
+      city: 'TP Hồ Chí Minh',
+    });
     expect(repo.findOneBy).toHaveBeenCalledWith({ customerId, id: 3 });
     expect(repo.save).not.toHaveBeenCalled();
   });
 
-  it('rejects a saved address of another customer without writing a snapshot', async () => {
+  it('rejects a saved address of another customer', async () => {
     repo.findOneBy.mockResolvedValue(null);
     await expect(
       service.resolveOrderAddress(manager, customerId, undefined, 8),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(snapshots.save).not.toHaveBeenCalled();
   });
 
   it('adds a new manual address to the book once and always snapshots it', async () => {
@@ -160,7 +158,6 @@ describe('CustomerAddressService', () => {
       street: ' 12 NGUYỄN HUỆ ',
     });
     expect(repo.save).toHaveBeenCalledTimes(1);
-    expect(snapshots.save).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a different recipient at the same location as a separate book entry', async () => {
@@ -175,7 +172,7 @@ describe('CustomerAddressService', () => {
     repo.findBy.mockResolvedValueOnce(Array.from({ length: 20 }, (_, i) => address(i + 100)));
     await expect(
       service.resolveOrderAddress(manager, customerId, { ...manual, street: '99 Lê Lợi' }),
-    ).resolves.toMatchObject({ street: '99 Lê Lợi' });
+    ).resolves.toMatchObject({ fullAddress: '99 Lê Lợi, Bến Nghé, Quận 1, TP Hồ Chí Minh' });
     expect(repo.save).not.toHaveBeenCalled();
   });
 });

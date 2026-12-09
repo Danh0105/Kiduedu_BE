@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
 import type { CustomerAddressService } from 'src/customer-address/customer-address.service';
 import type { CustomersService } from 'src/customers/customers.service';
+import type { TaxInformationService } from 'src/tax-information/tax-information.service';
 import { Customer, CustomerType } from 'src/customers/entities/customer.entity';
 import type { EmailQueueService } from 'src/email/email.queue.service';
 import type { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
@@ -55,7 +56,8 @@ describe('CheckoutService', () => {
         rows.map((r, i) => Object.assign(r, { id: i + 1 })),
       ),
     },
-    promotions: { findOne: jest.fn(), save: jest.fn() },
+    // Promotion + CustomerSale (khách không có sale giới thiệu).
+    promotions: { findOne: jest.fn(), save: jest.fn(), findOneBy: jest.fn(async () => null) },
   };
   const manager = {
     getRepository: (entity: unknown) =>
@@ -82,7 +84,18 @@ describe('CheckoutService', () => {
       Object.assign(new Customer(), { id: 9, userId: 4, phone: '0900000000', email: 'a@b.c' }),
     ),
   };
-  const addresses = { resolveOrderAddress: jest.fn(async () => ({ addressId: 31 })) };
+  const shipping = {
+    recipientName: 'Nguyễn An',
+    recipientPhone: '+84 912 345 678',
+    fullAddress: '12 Nguyễn Huệ, Bến Nghé, Quận 1, TP HCM',
+    ward: 'Bến Nghé',
+    district: 'Quận 1',
+    city: 'TP HCM',
+  };
+  const addresses = { resolveOrderAddress: jest.fn(async () => shipping) };
+  const taxInformation = {
+    resolveForOrder: jest.fn(async (..._args: unknown[]): Promise<unknown> => null),
+  };
   const emails = { addOrderSuccessNotifyJob: jest.fn(async () => undefined) };
   const service = new CheckoutService(
     { transaction: (run: (m: EntityManager) => unknown) => run(manager) } as unknown as DataSource,
@@ -90,6 +103,7 @@ describe('CheckoutService', () => {
     addresses as unknown as CustomerAddressService,
     { assertEnabled: jest.fn(async () => undefined) } as unknown as PaymentMethodsService,
     emails as unknown as EmailQueueService,
+    taxInformation as unknown as TaxInformationService,
   );
 
   const dto = (extra: Partial<CheckoutDto> = {}): CheckoutDto => ({
@@ -118,7 +132,8 @@ describe('CheckoutService', () => {
       expect.objectContaining({
         userId: null,
         customerId: 5,
-        shippingAddressId: 31,
+        ...shipping,
+        invoiceName: null,
         subtotal: 300_000,
         discountAmount: 0,
         totalAmount: 300_000,
@@ -219,23 +234,58 @@ describe('CheckoutService', () => {
     expect(currentSellPrice([{ priceType: 'cost', price: 1 }])).toBeUndefined();
   });
 
-  it('accepts business details for a guest', async () => {
+  it('turns legacy business details into an invoice request', async () => {
+    taxInformation.resolveForOrder.mockResolvedValueOnce({
+      taxInformationId: 4,
+      invoiceBuyerType: 'company',
+      invoiceName: 'Kido',
+      invoiceTaxCode: '0101234567',
+      invoiceAddress: null,
+      invoiceEmail: 'kt@kido.vn',
+      invoiceBuyerName: null,
+    });
     await service.checkout(
       dto({
         customerType: CustomerType.BUSINESS,
         companyName: 'Kido',
-        taxId: '0101',
+        taxId: '0101234567',
         businessEmail: 'kt@kido.vn',
       }),
     );
     expect(customers.findOrCreateByPhone).toHaveBeenCalledWith(
       manager,
+      expect.objectContaining({ customerType: 'business' }),
+    );
+    expect(taxInformation.resolveForOrder).toHaveBeenCalledWith(
+      manager,
+      5,
+      { buyerType: 'company', name: 'Kido', taxCode: '0101234567', email: 'kt@kido.vn' },
+      null,
+      true,
+    );
+    expect(repos.orders.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        customerType: 'business',
-        companyName: 'Kido',
-        taxId: '0101',
+        taxInformationId: 4,
+        invoiceBuyerType: 'company',
+        invoiceName: 'Kido',
+        invoiceTaxCode: '0101234567',
         invoiceEmail: 'kt@kido.vn',
       }),
     );
+  });
+
+  it('passes a new invoice request through and requires the invoice address', async () => {
+    const invoice = { name: 'Công ty Kido', taxCode: '0101234567', address: '1 Lê Lợi, Q.1' };
+    await service.checkout(dto({ invoice }));
+    expect(taxInformation.resolveForOrder).toHaveBeenCalledWith(manager, 5, invoice, null, false);
+    expect(customers.findOrCreateByPhone).toHaveBeenCalledWith(
+      manager,
+      expect.objectContaining({ customerType: 'business' }),
+    );
+  });
+
+  it('does not request an invoice by default', async () => {
+    await service.checkout(dto());
+    expect(taxInformation.resolveForOrder).toHaveBeenCalledWith(manager, 5, undefined, null, false);
   });
 });

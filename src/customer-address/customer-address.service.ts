@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DataSource, EntityManager } from 'typeorm';
 import type { Repository } from 'typeorm';
 import type { AddressDto } from 'src/orders/dto/checkout.dto';
-import { Address } from 'src/users/entities/address.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
 import { CustomersService } from 'src/customers/customers.service';
 import type {
@@ -14,6 +13,28 @@ import { CustomerAddress } from './entities/customer-address.entity';
 const MAX_ADDRESSES = 20;
 const NEWEST_FIRST = { createdAt: 'DESC', id: 'DESC' } as const;
 const BOOK_FIELDS = ['fullName', 'phoneNumber', 'street', 'ward', 'district', 'city'] as const;
+
+/** Địa chỉ giao hàng chụp lên đơn (orders.recipient_* / full_address / ward / district / city). */
+export interface OrderShippingSnapshot {
+  recipientName: string;
+  recipientPhone: string;
+  fullAddress: string;
+  ward: string;
+  district: string;
+  city: string;
+}
+
+export function toShippingSnapshot(a: Omit<AddressDto, 'is_default'>): OrderShippingSnapshot {
+  const part = (v: string | null | undefined) => (v ?? '').trim();
+  return {
+    recipientName: part(a.full_name),
+    recipientPhone: part(a.phone_number),
+    fullAddress: [a.street, a.ward, a.district, a.city].map(part).filter(Boolean).join(', '),
+    ward: part(a.ward),
+    district: part(a.district),
+    city: part(a.city),
+  };
+}
 
 function normalize(value: string | null | undefined) {
   return (value ?? '').trim().toLowerCase();
@@ -81,14 +102,14 @@ export class CustomerAddressService {
    * Địa chỉ giao hàng cho một đơn của hồ sơ customerId:
    * - savedId: địa chỉ có sẵn trong sổ (phải thuộc hồ sơ này);
    * - manual: địa chỉ nhập tay, được thêm vào sổ nếu chưa có (sổ đầy thì chỉ dùng cho đơn).
-   * Luôn tạo một bản chụp mới trong addresses để đơn không đổi khi sổ địa chỉ bị sửa.
+   * Trả về bản chụp để ghi thẳng lên đơn: đơn không đổi khi sổ địa chỉ bị sửa.
    */
   async resolveOrderAddress(
     manager: EntityManager,
     customerId: number,
     manual?: AddressDto,
     savedId?: number,
-  ): Promise<Address | null> {
+  ): Promise<OrderShippingSnapshot | null> {
     let snapshot: Omit<AddressDto, 'is_default'> | undefined = manual;
     const repo = await this.lockBook(manager, customerId);
 
@@ -126,19 +147,7 @@ export class CustomerAddressService {
       }
     }
 
-    if (!snapshot) return null;
-    const snapshots = manager.getRepository(Address);
-    return snapshots.save(
-      snapshots.create({
-        full_name: snapshot.full_name,
-        phone_number: snapshot.phone_number,
-        street: snapshot.street,
-        ward: snapshot.ward,
-        district: snapshot.district,
-        city: snapshot.city,
-        is_default: false,
-      }),
-    );
+    return snapshot ? toShippingSnapshot(snapshot) : null;
   }
 
   private inBook<T>(

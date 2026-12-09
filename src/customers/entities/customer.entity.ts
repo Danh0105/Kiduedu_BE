@@ -49,15 +49,6 @@ export class Customer extends AppBaseEntity {
   @Column({ name: 'date_of_birth', type: 'date', nullable: true })
   dateOfBirth: string | null;
 
-  @Column({ name: 'company_name', type: 'varchar', length: 255, nullable: true })
-  companyName: string | null;
-
-  @Column({ name: 'tax_id', type: 'varchar', length: 20, nullable: true })
-  taxId: string | null;
-
-  @Column({ name: 'invoice_email', type: 'varchar', length: 100, nullable: true })
-  invoiceEmail: string | null;
-
   @Column({ type: 'varchar', length: 20, default: 'guest' })
   source: CustomerSource;
 

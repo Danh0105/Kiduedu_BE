@@ -31,12 +31,11 @@ WITH v AS (
     o.order_date AS at,
     COALESCE(o.total_amount, 0)::numeric AS amount,
     o.payment_method::text AS payment_method,
-    COALESCE(NULLIF(c.full_name, ''), NULLIF(a.full_name, ''), NULLIF(u.username, ''), 'Khách lẻ') AS object,
+    COALESCE(NULLIF(o.invoice_name, ''), NULLIF(c.full_name, ''), NULLIF(o.recipient_name, ''), NULLIF(u.username, ''), 'Khách lẻ') AS object,
     'Thu tiền bán hàng theo đơn hàng ' || 'DH' || LPAD(o.id::text, 4, '0') AS description
   FROM orders o
   LEFT JOIN customers c ON c.id = o.customer_id
   LEFT JOIN users u ON u.user_id = o.user_id
-  LEFT JOIN addresses a ON a.address_id = o.shipping_address_id
   WHERE o.status <> 'Cancelled'
     AND (o.payment_status IN ('Paid', 'PAID') OR (o.payment_method = 'cod' AND o.status = 'Completed'))
   UNION ALL

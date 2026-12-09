@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
-import { CustomerAddressService } from 'src/customer-address/customer-address.service';
+import {
+  CustomerAddressService,
+  type OrderShippingSnapshot,
+} from 'src/customer-address/customer-address.service';
 import { CustomersService } from 'src/customers/customers.service';
 import { Customer, CustomerType } from 'src/customers/entities/customer.entity';
 import { EmailQueueService } from 'src/email/email.queue.service';
@@ -12,6 +15,11 @@ import { CheckoutDto } from './dto/checkout.dto';
 import { Order } from './entities/order.entity';
 import { CustomerSale } from 'src/customers/entities/customer-sale.entity';
 import { OrderItem } from './entities/order-item.entity';
+import {
+  TaxInformationService,
+  type InvoiceSnapshot,
+} from 'src/tax-information/tax-information.service';
+import type { OrderInvoiceDto } from 'src/tax-information/dto/tax-information.dto';
 import { OrderStatus } from './order-status.enum';
 import { withItemAlias, withOrderAlias } from './order-response';
 
@@ -47,6 +55,7 @@ export class CheckoutService {
     private readonly addresses: CustomerAddressService,
     private readonly paymentMethods: PaymentMethodsService,
     private readonly emails: EmailQueueService,
+    private readonly taxInformation: TaxInformationService,
   ) {}
 
   async checkout(dto: CheckoutDto, accountUserId?: number) {
@@ -63,12 +72,21 @@ export class CheckoutService {
         dto.customerAddressId === undefined ? dto.address : undefined,
         dto.customerAddressId,
       );
+      const legacy = legacyInvoice(dto);
+      const invoice = await this.taxInformation.resolveForOrder(
+        m,
+        customer.id,
+        dto.invoice ?? legacy,
+        accountUserId ?? null,
+        !dto.invoice && !!legacy,
+      );
       const { order, items } = await this.createOrder(
         m,
         dto,
         customer,
         accountUserId ?? null,
-        shippingAddress?.addressId ?? null,
+        shippingAddress,
+        invoice,
       );
       return { customer, order, items };
     });
@@ -98,25 +116,23 @@ export class CheckoutService {
   }
 
   private async resolveCustomer(m: EntityManager, dto: CheckoutDto, accountUserId?: number) {
-    const business = dto.customerType === CustomerType.BUSINESS;
+    const business =
+      dto.customerType === CustomerType.BUSINESS ||
+      (!!dto.invoice &&
+        dto.invoice.taxInformationId === undefined &&
+        (dto.invoice.buyerType ?? 'company') === 'company');
     const profile = {
       fullName: dto.fullName?.trim() || dto.username?.trim() || dto.address?.full_name,
       email: dto.email,
-      customerType: dto.customerType,
+      customerType: business ? CustomerType.BUSINESS : dto.customerType,
       dateOfBirth: dto.dateOfBirth,
-      companyName: business ? dto.companyName : undefined,
-      taxId: business ? dto.taxId : undefined,
-      invoiceEmail: business ? (dto.businessEmail ?? dto.email) : undefined,
     };
 
     if (accountUserId !== undefined) {
       const customer = await this.customers.forUser(m, accountUserId);
-      if (business && (dto.companyName?.trim() || dto.taxId?.trim()) && customer.phone) {
-        return this.customers.findOrCreateByPhone(m, {
-          ...profile,
-          phone: customer.phone,
-          source: 'account',
-        });
+      if (business && customer.customerType !== CustomerType.BUSINESS) {
+        customer.customerType = CustomerType.BUSINESS;
+        return m.getRepository(Customer).save(customer);
       }
       return customer;
     }
@@ -139,7 +155,8 @@ export class CheckoutService {
     dto: CheckoutDto,
     customer: Customer,
     accountUserId: number | null,
-    shippingAddressId: number | null,
+    shipping: OrderShippingSnapshot | null,
+    invoice: InvoiceSnapshot | null,
   ) {
     const variantIds = [...new Set(dto.items.map((item) => Number(item.variantId)))];
     const variants = await m.getRepository(ProductVariant).find({
@@ -203,7 +220,19 @@ export class CheckoutService {
       orders.create({
         userId: accountUserId,
         customerId: customer.id,
-        shippingAddressId,
+        recipientName: shipping?.recipientName ?? null,
+        recipientPhone: shipping?.recipientPhone ?? null,
+        fullAddress: shipping?.fullAddress ?? null,
+        ward: shipping?.ward ?? null,
+        district: shipping?.district ?? null,
+        city: shipping?.city ?? null,
+        taxInformationId: invoice?.taxInformationId ?? null,
+        invoiceBuyerType: invoice?.invoiceBuyerType ?? null,
+        invoiceName: invoice?.invoiceName ?? null,
+        invoiceTaxCode: invoice?.invoiceTaxCode ?? null,
+        invoiceAddress: invoice?.invoiceAddress ?? null,
+        invoiceEmail: invoice?.invoiceEmail ?? null,
+        invoiceBuyerName: invoice?.invoiceBuyerName ?? null,
         subtotal,
         discountAmount,
         totalAmount: subtotal - discountAmount,
@@ -239,4 +268,18 @@ export class CheckoutService {
     }
     return { order, items };
   }
+}
+
+/**
+ * FE cũ gửi khách doanh nghiệp bằng companyName / taxId / businessEmail (chưa có địa chỉ hoá đơn):
+ * coi như yêu cầu xuất hoá đơn công ty.
+ */
+function legacyInvoice(dto: CheckoutDto): OrderInvoiceDto | undefined {
+  if (dto.customerType !== CustomerType.BUSINESS || !dto.taxId?.trim()) return undefined;
+  return {
+    buyerType: 'company',
+    name: dto.companyName?.trim() || dto.fullName?.trim() || dto.username?.trim(),
+    taxCode: dto.taxId,
+    email: dto.businessEmail ?? dto.email,
+  };
 }

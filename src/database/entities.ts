@@ -5,6 +5,7 @@ import { Cart } from '../cart/entities/cart.entity';
 import { CustomerAddress } from '../customer-address/entities/customer-address.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { CustomerSale } from '../customers/entities/customer-sale.entity';
+import { TaxInformation } from '../tax-information/entities/tax-information.entity';
 import { Category } from '../categories/entities/category.entity';
 import { ChatbotNode } from '../chatbot/entities/chatbot-node.entity';
 import { ChatbotOption } from '../chatbot/entities/chatbot-option.entity';
@@ -43,7 +44,6 @@ import { Role } from '../role/entities/role.entity';
 import { Setting } from '../settings/entities/setting-email.entity';
 import { Supplier } from '../supplier/supplier.entity';
 import { PageView } from '../tracking/entities/page-view.entity';
-import { Address } from '../users/entities/address.entity';
 import { UserPermission } from '../users/entities/user-permission.entity';
 import { User } from '../users/entities/user.entity';
 import { Warehouse } from '../warehouse/warehouse.entity';
@@ -94,10 +94,10 @@ export const DATABASE_ENTITIES = [
   Setting,
   Supplier,
   PageView,
-  Address,
   CustomerAddress,
   Customer,
   CustomerSale,
+  TaxInformation,
   UserPermission,
   User,
   Warehouse,
