@@ -17,11 +17,13 @@ import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-recei
 import { InventoryModule } from 'src/inventory/inventory.module';
 import { InventoryBatchModule } from 'src/inventory-batch/inventory-batch.module';
 import { PaymentMethodsModule } from 'src/payment-methods/payment-methods.module';
+import { TaxInformationModule } from 'src/tax-information/tax-information.module';
 
 @Module({
   imports: [
     CustomerAddressModule,
     CustomersModule,
+    TaxInformationModule,
     EmailQueueModule,
     TypeOrmModule.forFeature([
       Order,
