@@ -1,4 +1,5 @@
 import { ExecutionContext, Injectable } from '@nestjs/common';
+import { isAdmin } from 'src/common/auth/ownership';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 @Injectable()
@@ -19,6 +20,11 @@ export interface CheckoutPrincipal {
   sub?: number;
   user_id?: number;
   role?: { name: string };
+}
+
+/** Tuỳ chọn checkout theo người gọi: chỉ admin (tạo đơn tay ở trang quản trị) được tự đặt đơn giá. */
+export function checkoutOptions(user?: CheckoutPrincipal) {
+  return { allowCustomPrice: isAdmin(user) };
 }
 
 export function checkoutCustomerId(user?: CheckoutPrincipal) {

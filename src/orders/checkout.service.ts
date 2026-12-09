@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   CustomerAddressService,
@@ -58,11 +58,20 @@ export class CheckoutService {
     private readonly taxInformation: TaxInformationService,
   ) {}
 
-  async checkout(dto: CheckoutDto, accountUserId?: number) {
+  /**
+   * allowCustomPrice: chỉ admin (đã xác thực) được dùng pricePerUnit gửi lên; mọi người khác luôn trả giá
+   * bán hiện hành — không tin giá từ trình duyệt.
+   */
+  async checkout(
+    dto: CheckoutDto,
+    accountUserId?: number,
+    { allowCustomPrice = false }: { allowCustomPrice?: boolean } = {},
+  ) {
     if (!Array.isArray(dto.items) || dto.items.length === 0) {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
     }
     await this.paymentMethods.assertEnabled(dto.paymentMethod);
+    if (!allowCustomPrice) dto = withoutClientPrices(dto);
 
     const result = await this.db.transaction(async (m) => {
       const customer = await this.resolveCustomer(m, dto, accountUserId);
@@ -91,7 +100,59 @@ export class CheckoutService {
       return { customer, order, items };
     });
 
-    const { customer, order, items } = result;
+    return this.finish(result);
+  }
+
+  /**
+   * Sale tạo đơn cho khách của mình (đã kiểm tra quyền ở SalesService). Giá luôn lấy giá bán hiện hành,
+   * không nhận pricePerUnit từ sale. Đơn được gắn sale_id qua customer_sale như checkout thường.
+   */
+  async checkoutBySale(saleId: number, customerId: number, dto: CheckoutDto) {
+    if (!Array.isArray(dto.items) || dto.items.length === 0) {
+      throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm');
+    }
+    await this.paymentMethods.assertEnabled(dto.paymentMethod);
+    const safe = withoutClientPrices(dto);
+
+    const result = await this.db.transaction(async (m) => {
+      const customer = await m.getRepository(Customer).findOneBy({ id: customerId });
+      if (!customer) throw new NotFoundException('Khách hàng không tồn tại');
+      const shipping = await this.addresses.resolveOrderAddress(
+        m,
+        customer.id,
+        safe.customerAddressId === undefined ? safe.address : undefined,
+        safe.customerAddressId,
+      );
+      if (!shipping) throw new BadRequestException('Vui lòng nhập địa chỉ giao hàng');
+      const invoice = await this.taxInformation.resolveForOrder(
+        m,
+        customer.id,
+        safe.invoice,
+        saleId,
+      );
+      const { order, items } = await this.createOrder(
+        m,
+        safe,
+        customer,
+        customer.userId,
+        shipping,
+        invoice,
+        saleId,
+      );
+      return { customer, order, items };
+    });
+    return this.finish(result);
+  }
+
+  private async finish({
+    customer,
+    order,
+    items,
+  }: {
+    customer: Customer;
+    order: Order;
+    items: OrderItem[];
+  }) {
     if (customer.email) {
       await this.emails
         .addOrderSuccessNotifyJob({
@@ -157,6 +218,7 @@ export class CheckoutService {
     accountUserId: number | null,
     shipping: OrderShippingSnapshot | null,
     invoice: InvoiceSnapshot | null,
+    actorId: number | null = accountUserId,
   ) {
     const variantIds = [...new Set(dto.items.map((item) => Number(item.variantId)))];
     const variants = await m.getRepository(ProductVariant).find({
@@ -241,8 +303,8 @@ export class CheckoutService {
         paymentStatus: 'Pending',
         promotionId: promotion?.id ?? null,
         saleId: referral?.saleId ?? null,
-        createdBy: accountUserId,
-        updatedBy: accountUserId,
+        createdBy: actorId,
+        updatedBy: actorId,
       }),
     );
 
@@ -256,8 +318,8 @@ export class CheckoutService {
           pricePerUnit: line.price,
           discountAmount: discounts[i],
           totalAmount: line.gross - discounts[i],
-          createdBy: accountUserId,
-          updatedBy: accountUserId,
+          createdBy: actorId,
+          updatedBy: actorId,
         }),
       ),
     );
@@ -282,4 +344,9 @@ function legacyInvoice(dto: CheckoutDto): OrderInvoiceDto | undefined {
     taxCode: dto.taxId,
     email: dto.businessEmail ?? dto.email,
   };
+}
+
+/** Bỏ pricePerUnit do client gửi: giá luôn lấy từ product_detail_prices. */
+function withoutClientPrices(dto: CheckoutDto): CheckoutDto {
+  return { ...dto, items: dto.items.map(({ variantId, quantity }) => ({ variantId, quantity })) };
 }

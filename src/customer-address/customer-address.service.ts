@@ -150,6 +150,21 @@ export class CustomerAddressService {
     return snapshot ? toShippingSnapshot(snapshot) : null;
   }
 
+  /** Thêm địa chỉ vào sổ của một hồ sơ khách trong transaction có sẵn (sale nhập khách). */
+  async createIn(
+    manager: EntityManager,
+    customerId: number,
+    dto: CreateCustomerAddressDto,
+    actorId: number | null,
+  ) {
+    const repo = await this.lockBook(manager, customerId);
+    const size = await repo.countBy({ customerId });
+    if (size >= MAX_ADDRESSES) {
+      throw new BadRequestException('Sổ địa chỉ chỉ cho phép tối đa 20 địa chỉ');
+    }
+    return this.insert(repo, customerId, dto, size, actorId);
+  }
+
   private inBook<T>(
     userId: number,
     run: (repo: Repository<CustomerAddress>, customerId: number) => Promise<T>,

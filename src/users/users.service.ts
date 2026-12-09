@@ -192,8 +192,8 @@ export class UsersService {
    * Đặt hàng qua các endpoint cũ (/users/register*, /auth/register). Không tạo tài khoản: khách được
    * lưu ở bảng customers (xem CheckoutService).
    */
-  createUser(data: CheckoutDto, customerUserId?: number) {
-    return this.checkout.checkout(data, customerUserId);
+  createUser(data: CheckoutDto, customerUserId?: number, options?: { allowCustomPrice?: boolean }) {
+    return this.checkout.checkout(data, customerUserId, options);
   }
 
   /* ========= VERIFY EMAIL API ========= */

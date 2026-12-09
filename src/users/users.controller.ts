@@ -18,7 +18,11 @@ import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { CustomerType } from 'src/customers/entities/customer.entity';
 import { CreateUserAdminDto } from './dto/create-user-admin';
-import { OptionalJwtAuthGuard, checkoutCustomerId } from 'src/auth/optional-jwt-auth.guard';
+import {
+  OptionalJwtAuthGuard,
+  checkoutCustomerId,
+  checkoutOptions,
+} from 'src/auth/optional-jwt-auth.guard';
 import type { CheckoutPrincipal } from 'src/auth/optional-jwt-auth.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
@@ -36,7 +40,11 @@ export class UsersController {
   @UseGuards(OptionalJwtAuthGuard)
   @Post('register')
   async register(@Body() createUserDto: CreateUserDto, @Req() req: { user?: CheckoutPrincipal }) {
-    return this.usersService.createUser(createUserDto, checkoutCustomerId(req.user));
+    return this.usersService.createUser(
+      createUserDto,
+      checkoutCustomerId(req.user),
+      checkoutOptions(req.user),
+    );
   }
 
   /**
@@ -55,6 +63,7 @@ export class UsersController {
         customerType: CustomerType.BUSINESS,
       },
       checkoutCustomerId(req.user),
+      checkoutOptions(req.user),
     );
   }
 
@@ -74,6 +83,7 @@ export class UsersController {
         customerType: CustomerType.INDIVIDUAL,
       },
       checkoutCustomerId(req.user),
+      checkoutOptions(req.user),
     );
   }
 

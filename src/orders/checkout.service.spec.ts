@@ -56,6 +56,7 @@ describe('CheckoutService', () => {
         rows.map((r, i) => Object.assign(r, { id: i + 1 })),
       ),
     },
+    customerRows: { findOneBy: jest.fn(async () => guest) },
     // Promotion + CustomerSale (khách không có sale giới thiệu).
     promotions: { findOne: jest.fn(), save: jest.fn(), findOneBy: jest.fn(async () => null) },
   };
@@ -67,7 +68,9 @@ describe('CheckoutService', () => {
           ? repos.orders
           : entity === OrderItem
             ? repos.items
-            : repos.promotions,
+            : entity === Customer
+              ? repos.customerRows
+              : repos.promotions,
   } as unknown as EntityManager;
 
   const customers = {
@@ -287,5 +290,53 @@ describe('CheckoutService', () => {
   it('does not request an invoice by default', async () => {
     await service.checkout(dto());
     expect(taxInformation.resolveForOrder).toHaveBeenCalledWith(manager, 5, undefined, null, false);
+  });
+
+  describe('client prices', () => {
+    it('ignores pricePerUnit from the browser', async () => {
+      await service.checkout(dto({ items: [{ variantId: 1, quantity: 1, pricePerUnit: 1 }] }));
+      expect(repos.items.create).toHaveBeenCalledWith(
+        expect.objectContaining({ pricePerUnit: 100_000 }),
+      );
+    });
+
+    it('lets an admin set a custom unit price', async () => {
+      await service.checkout(
+        dto({ items: [{ variantId: 1, quantity: 1, pricePerUnit: 90_000 }] }),
+        undefined,
+        {
+          allowCustomPrice: true,
+        },
+      );
+      expect(repos.items.create).toHaveBeenCalledWith(
+        expect.objectContaining({ pricePerUnit: 90_000 }),
+      );
+    });
+  });
+
+  describe('checkoutBySale', () => {
+    it('ignores prices sent by the sale and records the sale as creator', async () => {
+      await service.checkoutBySale(
+        25,
+        5,
+        dto({ items: [{ variantId: 1, quantity: 2, pricePerUnit: 1 }] }),
+      );
+      expect(addresses.resolveOrderAddress).toHaveBeenCalledWith(manager, 5, address, undefined);
+      expect(taxInformation.resolveForOrder).toHaveBeenCalledWith(manager, 5, undefined, 25);
+      expect(repos.orders.create).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: 5, subtotal: 200_000, createdBy: 25, ...shipping }),
+      );
+      expect(repos.items.create).toHaveBeenCalledWith(
+        expect.objectContaining({ pricePerUnit: 100_000, createdBy: 25 }),
+      );
+    });
+
+    it('requires a shipping address', async () => {
+      addresses.resolveOrderAddress.mockResolvedValueOnce(null as never);
+      await expect(
+        service.checkoutBySale(25, 5, dto({ address: undefined })),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repos.orders.save).not.toHaveBeenCalled();
+    });
   });
 });

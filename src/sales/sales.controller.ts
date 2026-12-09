@@ -15,7 +15,14 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { Roles } from 'src/auth/roles.decorator';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { actorId, type AuthUser } from 'src/common/auth/ownership';
-import { AssignSaleDto, CreateSaleCustomerDto, MonthQueryDto, SalePageQueryDto } from './sales.dto';
+import {
+  AssignSaleDto,
+  CreateSaleCustomerDto,
+  CreateSaleOrderDto,
+  MonthQueryDto,
+  SalePageQueryDto,
+  SaleProductQueryDto,
+} from './sales.dto';
 import { SALE_ROLE, SalesService } from './sales.service';
 
 type AuthedRequest = { user?: AuthUser };
@@ -48,9 +55,25 @@ export class SalesMeController {
     return this.sales.addCustomer(me(req), dto);
   }
 
+  @Get('customers/:customerId')
+  customer(@Param('customerId', ParseIntPipe) customerId: number, @Req() req: AuthedRequest) {
+    return this.sales.customerDetail(me(req), customerId);
+  }
+
   @Get('orders')
   orders(@Query() q: SalePageQueryDto, @Req() req: AuthedRequest) {
     return this.sales.ordersOf(me(req), q);
+  }
+
+  /** Tạo đơn cho khách của mình (giá theo giá bán hiện hành). */
+  @Post('orders')
+  createOrder(@Body() dto: CreateSaleOrderDto, @Req() req: AuthedRequest) {
+    return this.sales.createOrder(me(req), dto);
+  }
+
+  @Get('products')
+  products(@Query() q: SaleProductQueryDto) {
+    return this.sales.products(q);
   }
 }
 

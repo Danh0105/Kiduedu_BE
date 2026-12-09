@@ -54,28 +54,35 @@ export class TaxInformationService {
   }
 
   create(customerId: number, dto: CreateTaxInformationDto, actorId: number | null) {
-    return this.inBook(customerId, async (repo) => {
-      const size = await repo.countBy({ customerId });
-      if (size >= MAX_ENTRIES) {
-        throw new BadRequestException('Chỉ lưu được tối đa 20 thông tin xuất hoá đơn');
-      }
-      const values = this.validated(dto);
-      if (values.taxCode && (await repo.existsBy({ customerId, taxCode: values.taxCode }))) {
-        throw new BadRequestException(
-          'Mã số thuế này đã có trong thông tin xuất hoá đơn của khách',
-        );
-      }
-      if (size > 0 && dto.isDefault) await this.clearDefault(repo, customerId, actorId);
-      return repo.save(
-        repo.create({
-          ...values,
-          customerId,
-          isDefault: size === 0 || dto.isDefault === true,
-          createdBy: actorId,
-          updatedBy: actorId,
-        }),
-      );
-    });
+    return this.db.transaction((m) => this.createIn(m, customerId, dto, actorId));
+  }
+
+  /** Thêm thông tin xuất hoá đơn trong transaction có sẵn (vd. sale nhập khách doanh nghiệp). */
+  async createIn(
+    m: EntityManager,
+    customerId: number,
+    dto: CreateTaxInformationDto,
+    actorId: number | null,
+  ) {
+    const repo = await this.lockBook(m, customerId);
+    const size = await repo.countBy({ customerId });
+    if (size >= MAX_ENTRIES) {
+      throw new BadRequestException('Chỉ lưu được tối đa 20 thông tin xuất hoá đơn');
+    }
+    const values = this.validated(dto);
+    if (values.taxCode && (await repo.existsBy({ customerId, taxCode: values.taxCode }))) {
+      throw new BadRequestException('Mã số thuế này đã có trong thông tin xuất hoá đơn của khách');
+    }
+    if (size > 0 && dto.isDefault) await this.clearDefault(repo, customerId, actorId);
+    return repo.save(
+      repo.create({
+        ...values,
+        customerId,
+        isDefault: size === 0 || dto.isDefault === true,
+        createdBy: actorId,
+        updatedBy: actorId,
+      }),
+    );
   }
 
   update(customerId: number, id: number, dto: UpdateTaxInformationDto, actorId: number | null) {
