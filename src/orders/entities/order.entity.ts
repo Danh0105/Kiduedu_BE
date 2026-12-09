@@ -72,6 +72,10 @@ export class Order extends AppBaseEntity {
   @Column({ name: 'promotion_id', type: 'int', nullable: true })
   promotionId: number | null;
 
+  /** Sale phụ trách đơn (users.user_id), chốt lúc tạo đơn từ customer_sale; KPI sale tính theo cột này. */
+  @Column({ name: 'sale_id', type: 'int', nullable: true })
+  saleId: number | null;
+
   // ====== Quan hệ ======
 
   @ManyToOne(() => User, (user) => user.orders, {
@@ -87,6 +91,10 @@ export class Order extends AppBaseEntity {
   })
   @JoinColumn({ name: 'customer_id' })
   customer?: Relation<Customer | null>;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'sale_id' })
+  sale?: Relation<User | null>;
 
   @ManyToOne(() => Promotion, (promo) => promo.orders, {
     nullable: true,

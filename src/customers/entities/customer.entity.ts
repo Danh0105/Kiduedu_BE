@@ -10,8 +10,8 @@ export enum CustomerType {
   BUSINESS = 'business',
 }
 
-/** Nguồn tạo hồ sơ: đặt hàng không đăng nhập, đăng ký tài khoản, admin tạo. */
-export type CustomerSource = 'guest' | 'account' | 'admin';
+/** Nguồn tạo hồ sơ: đặt hàng không đăng nhập, đăng ký tài khoản, admin tạo, sale nhập. */
+export type CustomerSource = 'guest' | 'account' | 'admin' | 'sale';
 
 /**
  * Hồ sơ khách hàng, tách khỏi tài khoản đăng nhập (users).

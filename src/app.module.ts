@@ -51,6 +51,7 @@ import { ProductUnitsModule } from './product-units/product-units.module';
 import { InventoryPlatformModule } from './inventory-platform/inventory-platform.module';
 import { CustomersModule } from './customers/customers.module';
 import { CustomerProductsModule } from './customer-products/customer-products.module';
+import { SalesModule } from './sales/sales.module';
 @Module({
   imports: [
     CacheModule.registerAsync({
@@ -157,6 +158,7 @@ import { CustomerProductsModule } from './customer-products/customer-products.mo
     CustomerServiceModule,
     CustomersModule,
     CustomerProductsModule,
+    SalesModule,
     OrdersModule,
     PaymentMethodsModule,
     FinanceModule,

@@ -4,6 +4,7 @@ import { CartItem } from '../cart/entities/cart-item.entity';
 import { Cart } from '../cart/entities/cart.entity';
 import { CustomerAddress } from '../customer-address/entities/customer-address.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import { CustomerSale } from '../customers/entities/customer-sale.entity';
 import { Category } from '../categories/entities/category.entity';
 import { ChatbotNode } from '../chatbot/entities/chatbot-node.entity';
 import { ChatbotOption } from '../chatbot/entities/chatbot-option.entity';
@@ -96,6 +97,7 @@ export const DATABASE_ENTITIES = [
   Address,
   CustomerAddress,
   Customer,
+  CustomerSale,
   UserPermission,
   User,
   Warehouse,

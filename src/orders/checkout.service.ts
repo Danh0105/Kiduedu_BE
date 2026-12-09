@@ -10,6 +10,7 @@ import { Promotion } from 'src/promotions/entities/promotion.entity';
 import { allocateDiscount, computeDiscount, PromotionLine } from 'src/promotions/promotion-rules';
 import { CheckoutDto } from './dto/checkout.dto';
 import { Order } from './entities/order.entity';
+import { CustomerSale } from 'src/customers/entities/customer-sale.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { OrderStatus } from './order-status.enum';
 import { withItemAlias, withOrderAlias } from './order-response';
@@ -195,6 +196,8 @@ export class CheckoutService {
     }
 
     const discountAmount = discounts.reduce((sum, value) => sum + value, 0);
+    // Sale giới thiệu khách (nếu có) được chốt vào đơn để tính KPI.
+    const referral = await m.getRepository(CustomerSale).findOneBy({ customerId: customer.id });
     const orders = m.getRepository(Order);
     const order = await orders.save(
       orders.create({
@@ -208,6 +211,7 @@ export class CheckoutService {
         paymentMethod: dto.paymentMethod,
         paymentStatus: 'Pending',
         promotionId: promotion?.id ?? null,
+        saleId: referral?.saleId ?? null,
         createdBy: accountUserId,
         updatedBy: accountUserId,
       }),
