@@ -109,6 +109,10 @@ export class ProductDetail extends AuditEntity {
   @OneToMany(() => InventoryReceiptItem, (item) => item.variant)
   receiptItems: Relation<InventoryReceiptItem[]>;
 
+  /** Giá bán hiện hành / giá gốc, do service gắn khi trả API (attachSellPrices). Không phải cột DB. */
+  price?: number | null;
+  basePrice?: number | null;
+
   /** Alias cho FE cũ (trước đây gọi là variant). Không phải cột DB. */
   variantId?: number;
   variantName?: string;

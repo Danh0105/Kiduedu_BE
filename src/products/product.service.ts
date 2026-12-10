@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { attachSellPrices } from 'src/product-details/sell-price';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, DeepPartial, EntityManager, Raw, Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
@@ -154,6 +155,7 @@ export class ProductService {
       .take(limit)
       .getManyAndCount();
     await this.attachImages(items);
+    for (const item of items) attachSellPrices(item.variants);
     return {
       items,
       total,
@@ -250,6 +252,7 @@ export class ProductService {
     });
     if (!product) throw new NotFoundException('Product not found');
     for (const variant of product.variants ?? []) variant.prices = sellPricesOnly(variant.prices);
+    attachSellPrices(product.variants);
     await this.attachImages([product]);
     return this.details.decorateProduct(product);
   }

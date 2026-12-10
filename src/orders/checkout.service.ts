@@ -22,26 +22,11 @@ import {
 import type { OrderInvoiceDto } from 'src/tax-information/dto/tax-information.dto';
 import { OrderStatus } from './order-status.enum';
 import { withItemAlias, withOrderAlias } from './order-response';
+import { currentSellPrice } from 'src/product-details/sell-price';
 
-type SellPrice = {
-  priceType: string;
-  price: number | string;
-  startAt?: Date | null;
-  endAt?: Date | null;
-};
+type SellPrice = Parameters<typeof currentSellPrice>[0] extends (infer T)[] | undefined ? T : never;
 
-/** Giá bán hiện hành của SKU: promo đang hiệu lực, không có thì base. Không bao giờ dùng giá vốn. */
-export function currentSellPrice(prices: SellPrice[] | undefined, now = new Date()) {
-  const active = (prices ?? []).filter(
-    (p) =>
-      (p.priceType === 'promo' || p.priceType === 'base') &&
-      (!p.startAt || new Date(p.startAt) <= now) &&
-      (!p.endAt || new Date(p.endAt) > now),
-  );
-  const pick =
-    active.find((p) => p.priceType === 'promo') ?? active.find((p) => p.priceType === 'base');
-  return pick ? Number(pick.price) : undefined;
-}
+export { currentSellPrice };
 
 /**
  * Đặt hàng: luôn tạo đơn. Khách đăng nhập dùng hồ sơ của tài khoản; khách không đăng nhập được
