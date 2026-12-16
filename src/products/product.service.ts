@@ -87,7 +87,18 @@ export class ProductService {
     if (publicOnly) qb.andWhere('(p.status & :visible) <> 0', { visible: ProductStatus.Visible });
     if (filters.status !== undefined) qb.andWhere('p.status = :status', { status: filters.status });
     if (filters.categoryId)
-      qb.andWhere('p.categoryId = :categoryId', { categoryId: filters.categoryId });
+      // Chọn danh mục cha thì lấy cả sản phẩm của các danh mục con.
+      qb.andWhere(
+        `p.categoryId IN (
+          WITH RECURSIVE cat_tree AS (
+            SELECT category_id FROM categories WHERE category_id = :categoryId
+            UNION
+            SELECT c.category_id FROM categories c JOIN cat_tree t ON c.parent_category_id = t.category_id
+          )
+          SELECT category_id FROM cat_tree
+        )`,
+        { categoryId: filters.categoryId },
+      );
     if (filters.q) qb.andWhere('p.productName ILIKE :q', { q: `%${filters.q}%` });
     if (filters.createdBy)
       qb.andWhere('p.createdBy = :createdBy', { createdBy: filters.createdBy });
