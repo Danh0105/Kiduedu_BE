@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Get,
+  Headers,
   Param,
   Delete,
   Patch,
@@ -32,11 +33,14 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import type { Request } from 'express';
 import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 
+import { TcnVendingService } from '../tcn-vending/tcn-vending.service';
+
 @Controller('orders')
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
     private readonly checkoutService: CheckoutService,
+    private readonly vending: TcnVendingService,
   ) {}
   @Get('overview')
   getOverview() {
@@ -101,7 +105,12 @@ export class OrdersController {
 
   // ====== LẤY ORDER THEO ID (INT THUẦN) ======
   @Get(':id')
-  async findOne(@Param('id', ParseIntPipe) id: number) {
+  async findOne(@Param('id', ParseIntPipe) id: number, @Headers('authorization') auth?: string) {
+    const vending = await this.vending.byId(id);
+    if (vending) {
+      this.vending.authorize(auth);
+      return this.vending.details(vending);
+    }
     return withOrderAlias(await this.ordersService.findOne(id));
   }
 
@@ -147,6 +156,8 @@ export class OrdersController {
   @Public()
   @Get(':id/status')
   async getStatus(@Param('id', ParseIntPipe) id: number) {
+    const vending = await this.vending.byId(id);
+    if (vending) return { id, orderId: id, paymentStatus: vending.payment_status };
     const order = await this.ordersService.findOne(id);
 
     if (!order) {

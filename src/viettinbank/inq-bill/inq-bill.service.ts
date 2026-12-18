@@ -5,6 +5,7 @@ import { CryptoKeyService } from '../crypto/crypto-key.service';
 import { Order } from 'src/orders/entities/order.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { TcnVendingService } from '../../tcn-vending/tcn-vending.service';
 
 @Injectable()
 export class InqBillService {
@@ -12,6 +13,7 @@ export class InqBillService {
     private readonly crypto: CryptoKeyService,
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
+    private readonly vending: TcnVendingService,
   ) {}
 
   private now(): string {
@@ -67,6 +69,13 @@ export class InqBillService {
     }
 
     const PREFIX = '1KDEPFZ';
+    const vending = await this.vending.byCustCode(data.custCode, PREFIX);
+    if (vending) {
+      if (header.providerId !== '9752' || header.merchantId !== '9752' || vending.payment_status !== 'Pending') {
+        return this.buildError(dto, '02', 'Ma KH/Hoa don khong ton tai');
+      }
+      return this.buildSuccess(dto, vending.amount);
+    }
     const orderId = data.custCode.replace(PREFIX, '');
     const order = await this.orderRepo.findOne({
       where: { id: Number(orderId) },
@@ -83,8 +92,11 @@ export class InqBillService {
       await this.orderRepo.save(order);
     }
 
-    const amount = String(order.totalAmount);
+    return this.buildSuccess(dto, String(order.totalAmount));
+  }
 
+  private buildSuccess(dto: InqBillRequestDto, amount: string): InqBillResponseDto {
+    const { header, data } = dto;
     const details = {
       transId: data.transId,
       transTime: data.transTime,

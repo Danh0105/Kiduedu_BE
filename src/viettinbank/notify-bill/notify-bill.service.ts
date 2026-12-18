@@ -4,7 +4,8 @@ import { NotifyBillResponseDto } from './notify-bill-response.dto';
 import { CryptoKeyService } from '../crypto/crypto-key.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Order } from 'src/orders/entities/order.entity';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { TcnVendingService } from '../../tcn-vending/tcn-vending.service';
 
 @Injectable()
 export class NotifyBillService {
@@ -12,6 +13,7 @@ export class NotifyBillService {
     private readonly crypto: CryptoKeyService,
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
+    private readonly vending: TcnVendingService,
   ) {}
 
   async handleNotify(dto: NotifyBillRequestDto): Promise<NotifyBillResponseDto> {
@@ -28,23 +30,42 @@ export class NotifyBillService {
     }
 
     const PREFIX = '1KDEPFZ';
-    if (!dto.custCode?.startsWith(PREFIX)) {
+    const vending = await this.vending.byCustCode(dto.custCode, PREFIX);
+    if (vending) {
+      return this.vending.withBankLock(dto.bankTransId, async manager => {
+        const [code, description] = await this.vending.receive(manager, vending, dto);
+        return this.buildResponse(dto, code, description);
+      });
+    }
+    if (this.vending.enabled()) {
+      return this.vending.withBankLock(dto.bankTransId, manager => this.handleLegacy(dto, PREFIX, manager));
+    }
+    return this.handleLegacy(dto, PREFIX);
+  }
+
+  private async handleLegacy(dto: NotifyBillRequestDto, prefix: string, manager?: EntityManager) {
+    const repo = manager?.getRepository(Order) ?? this.orderRepo;
+    if (!dto.custCode?.startsWith(prefix)) {
       return this.buildResponse(dto, '04', 'Sai custCode');
     }
 
-    const orderId = Number(dto.custCode.slice(PREFIX.length));
-    const order = await this.orderRepo.findOne({ where: { id: orderId } });
+    const orderId = Number(dto.custCode.slice(prefix.length));
+    const order = await repo.findOne({ where: { id: orderId } });
 
     if (!order) {
       return this.buildResponse(dto, '03', 'Order không tồn tại');
     }
 
     // chống trùng bankTransId
-    const existed = await this.orderRepo.findOne({
+    const existed = await repo.findOne({
       where: { bankTransId: dto.bankTransId },
     });
     if (existed) {
       return this.buildResponse(dto, '00', 'Already processed');
+    }
+
+    if (manager && dto.bankTransId && await this.vending.hasBankTransId(manager, dto.bankTransId)) {
+      return this.buildResponse(dto, '04', 'Giao dich trung');
     }
 
     // check amount
@@ -61,7 +82,7 @@ export class NotifyBillService {
       return this.buildResponse(dto, '06', 'Thieu bankTransId');
     }
     order.bankTransId = dto.bankTransId;
-    await this.orderRepo.save(order);
+    await repo.save(order);
 
     return this.buildResponse(dto, '00', 'Thanh cong');
   }

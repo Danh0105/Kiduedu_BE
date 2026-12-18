@@ -28,6 +28,7 @@ import { VnpayModule } from './vnpay/vnpay.module';
 import { InqBillModule } from './viettinbank/inq-bill/inq-bill.module';
 import { NotifyBillModule } from './viettinbank/notify-bill/notify-bill.module';
 import { VietQrModule } from './viettinbank/vietqr/vietqr.module';
+import { TcnVendingModule } from './tcn-vending/tcn-vending.module';
 import { ParticipantsModule } from './participants/participants.module';
 import { TtsModule } from './tts/tts.module';
 import { AdminActivityModule } from './admin/admin-activity.module';
@@ -168,6 +169,7 @@ import { TaxInformationModule } from './tax-information/tax-information.module';
     ChatbotModule,
     NotifyBillModule,
     VietQrModule,
+    TcnVendingModule,
     ParticipantsModule,
     TtsModule,
     AdminActivityModule,
