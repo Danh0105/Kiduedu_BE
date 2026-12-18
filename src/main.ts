@@ -39,6 +39,7 @@ async function bootstrap() {
     'https://store.kidoedu.edu.vn', // trang chủ cửa hàng (Kidoedu_Store)
     'https://admin.kidoedu.edu.vn', // trang quản trị (Kidoedu_Admin)
     'https://sales.kidoedu.edu.vn', // trang sale (Kidoedu_Sales)
+    'https://manufacturing.kidoedu.edu.vn', // trang sản xuất (Kidoedu_Manufacturing)
     'http://localhost:5173', // Kidoedu_Store dev (vite)
     'http://localhost:3002',
     'http://localhost:3000',

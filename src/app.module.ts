@@ -53,6 +53,7 @@ import { InventoryPlatformModule } from './inventory-platform/inventory-platform
 import { CustomersModule } from './customers/customers.module';
 import { CustomerProductsModule } from './customer-products/customer-products.module';
 import { SalesModule } from './sales/sales.module';
+import { ManufacturingModule } from './manufacturing/manufacturing.module';
 import { TaxInformationModule } from './tax-information/tax-information.module';
 @Module({
   imports: [
@@ -161,6 +162,7 @@ import { TaxInformationModule } from './tax-information/tax-information.module';
     CustomersModule,
     CustomerProductsModule,
     SalesModule,
+    ManufacturingModule,
     TaxInformationModule,
     OrdersModule,
     PaymentMethodsModule,
