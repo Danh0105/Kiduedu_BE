@@ -94,49 +94,118 @@ describe('ManufacturingService.approve', () => {
 });
 
 describe('lệnh sản xuất', () => {
-  it('xuất vật tư: đổi phân loại → mặt hàng kho theo inventory_platform_links', async () => {
-    const { svc, db, client } = setup([]);
-    db.query
-      .mockResolvedValueOnce([{ local_id: '2', platform_id: 'item-2' }] as never)
-      .mockResolvedValue([] as never);
-    client.post.mockResolvedValueOnce({
-      id: 'op1',
-      status: 'POSTED',
-      lines: [{ itemId: 'item-2', quantity: '3' }],
-    } as never);
-    await svc.issueMaterials('o1', { lines: [{ variantId: 2, quantity: '3' }] }, 9);
-    expect(client.post).toHaveBeenCalledWith(
-      '/v1/production-orders/o1/material-issues',
-      { lines: [{ itemId: 'item-2', quantity: '3' }] },
-      9,
-    );
+  const remoteOrder = (over: any = {}) => ({
+    id: 'o1',
+    outputItemId: 'item-1',
+    materialWarehouseId: 'w1',
+    outputWarehouseId: 'w2',
+    bomId: 'b1',
+    status: 'RELEASED',
+    operations: [],
+    ...over,
+  });
+  const bom = { id: 'b1', code: 'CT-1', revision: 1, name: 'Bánh', outputQuantity: '10' };
+
+  it('bắt đầu: đủ vật tư → một lần xuất toàn bộ (body rỗng)', async () => {
+    const { svc, client } = setup([]);
+    client.get.mockImplementation((async (p: string) =>
+      p.endsWith('/availability')
+        ? { orderId: 'o1', sufficient: true, data: [] }
+        : p.startsWith('/v1/boms')
+          ? bom
+          : remoteOrder()) as never);
+    await svc.start('o1', 9);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith('/v1/production-orders/o1/material-issues', {}, 9);
   });
 
-  it('xuất vật tư: phân loại chưa có mặt hàng kho → 400, không gọi service', async () => {
+  it('bắt đầu: thiếu vật tư → 409 kèm dòng thiếu, không gọi kho', async () => {
     const { svc, client } = setup([]);
-    await expect(
-      svc.issueMaterials('o1', { lines: [{ variantId: 5, quantity: '1' }] }, 9),
-    ).rejects.toThrow(BadRequestException);
+    const short = {
+      itemId: 'item-2',
+      required: '5',
+      issued: '0',
+      pending: '0',
+      remaining: '5',
+      available: '2',
+      shortage: '3',
+    };
+    const ok = { ...short, itemId: 'item-3', available: '9', shortage: '0' };
+    client.get.mockImplementation((async (p: string) =>
+      p.endsWith('/availability')
+        ? { orderId: 'o1', sufficient: false, data: [short, ok] }
+        : remoteOrder()) as never);
+    const err: any = await svc.start('o1', 9).catch((e) => e);
+    expect(err.getStatus()).toBe(409);
+    expect(err.getResponse().details.map((m: any) => m.itemId)).toEqual(['item-2']);
     expect(client.post).not.toHaveBeenCalled();
   });
 
-  it('ghi thành phẩm: gửi lô khi có số lô', async () => {
+  it('bắt đầu: đã xuất rồi → không xuất lần hai', async () => {
     const { svc, client } = setup([]);
-    client.post.mockResolvedValueOnce({ id: 'op2', status: 'POSTED', lines: [] } as never);
-    await svc.recordOutput(
+    client.get.mockImplementation((async (p: string) =>
+      p.startsWith('/v1/boms')
+        ? bom
+        : remoteOrder({
+            operations: [{ kind: 'MATERIAL_ISSUE', status: 'PENDING', lines: [] }],
+          })) as never);
+    await svc.start('o1', 9);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it('bắt đầu: lệnh nháp → 409', async () => {
+    const { svc, client } = setup([]);
+    client.get.mockResolvedValue(remoteOrder({ status: 'DRAFT' }) as never);
+    await expect(svc.start('o1', 9)).rejects.toThrow(/đã phát hành/);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it('hoàn thành: nhập thành phẩm thực tế (cho phép khác kế hoạch) theo lô rồi đóng lệnh', async () => {
+    const { svc, client } = setup([]);
+    client.get.mockImplementation((async (p: string) =>
+      p.startsWith('/v1/boms') ? bom : remoteOrder({ status: 'IN_PROGRESS' })) as never);
+    await svc.finish(
       'o1',
-      { goodQuantity: '10', batchNumber: 'LO-1', manufacturedOn: '2026-12-18' },
+      { goodQuantity: '12', batchNumber: 'LO-1', manufacturedOn: '2026-12-18' },
       9,
     );
-    expect(client.post).toHaveBeenCalledWith(
+    expect(client.post).toHaveBeenNthCalledWith(
+      1,
       '/v1/production-orders/o1/outputs',
       {
-        goodQuantity: '10',
+        goodQuantity: '12',
         scrapQuantity: '0',
         batch: { batchNumber: 'LO-1', manufacturedOn: '2026-12-18' },
+        allowOver: true,
       },
       9,
     );
+    expect(client.post).toHaveBeenNthCalledWith(2, '/v1/production-orders/o1/complete', {}, 9);
+  });
+
+  it('hoàn thành: đã nhập thành phẩm (lần trước đóng lệnh lỗi) → chỉ đóng lệnh', async () => {
+    const { svc, client } = setup([]);
+    client.get.mockImplementation((async (p: string) =>
+      p.startsWith('/v1/boms')
+        ? bom
+        : remoteOrder({
+            status: 'IN_PROGRESS',
+            operations: [
+              { kind: 'PRODUCTION_OUTPUT', status: 'POSTED', goodQuantity: '12', lines: [] },
+            ],
+          })) as never);
+    await svc.finish('o1', { goodQuantity: '12', batchNumber: 'LO-1' }, 9);
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith('/v1/production-orders/o1/complete', {}, 9);
+  });
+
+  it('hoàn thành: lệnh chưa bắt đầu → 409, không nhập kho', async () => {
+    const { svc, client } = setup([]);
+    client.get.mockResolvedValue(remoteOrder() as never);
+    await expect(svc.finish('o1', { goodQuantity: '1', batchNumber: 'LO-1' }, 9)).rejects.toThrow(
+      /chưa bắt đầu/,
+    );
+    expect(client.post).not.toHaveBeenCalled();
   });
 });
 
@@ -164,6 +233,6 @@ describe('phân quyền ManufacturingController', () => {
     expect(roles('reject')).toEqual(['ADMIN']);
   });
   it('thực hiện lệnh: dùng quyền mặc định (gồm RD_STAFF)', () => {
-    for (const m of ['issue', 'output', 'complete'] as const) expect(roles(m)).toBeUndefined();
+    for (const m of ['start', 'finish'] as const) expect(roles(m)).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { InventoryPlatformLinksService } from 'src/inventory-platform/inventory-platform-links.service';
 import { ManufacturingClient } from './manufacturing.client';
@@ -7,10 +7,9 @@ import {
   BomListQueryDto,
   CreateBomDto,
   CreateOrderDto,
+  FinishOrderDto,
   ItemQueryDto,
-  MaterialIssueDto,
   OrderListQueryDto,
-  OutputDto,
   RejectBomDto,
   UpdateBomDto,
 } from './manufacturing.dto';
@@ -273,57 +272,71 @@ export class ManufacturingService {
     );
   }
 
-  /** release | cancel | complete */
-  async orderAction(id: string, action: 'release' | 'cancel' | 'complete', actor: number) {
+  /** release | cancel */
+  async orderAction(id: string, action: 'release' | 'cancel', actor: number) {
     return this.orderResult(
       await this.client.post<RemoteOrder>(`/v1/production-orders/${enc(id)}/${action}`, {}, actor),
     );
   }
 
-  async issueMaterials(id: string, dto: MaterialIssueDto, actor: number) {
-    const body: Record<string, unknown> = {};
-    if (dto.lines?.length) {
-      const ids = dto.lines.map((l) => l.variantId);
-      if (new Set(ids).size !== ids.length) throw new BadRequestException('Một vật tư bị lặp');
-      const links: { local_id: string; platform_id: string }[] = await this.db.query(
-        `SELECT local_id, platform_id FROM inventory_platform_links WHERE kind = 'variant' AND local_id = ANY($1::bigint[])`,
-        [ids],
-      );
-      const itemOf = new Map(links.map((l) => [Number(l.local_id), l.platform_id]));
-      body.lines = dto.lines.map((l) => {
-        const itemId = itemOf.get(l.variantId);
-        if (!itemId) throw new BadRequestException(`Phân loại ${l.variantId} không có trong lệnh`);
-        return { itemId, quantity: l.quantity };
+  /**
+   * Bắt đầu sản xuất: xuất toàn bộ vật tư theo định mức thành MỘT phiếu xuất.
+   * Thiếu vật tư → 409 kèm danh sách thiếu, không gọi kho. Gọi lại khi đã xuất → trả lệnh hiện tại.
+   */
+  async start(id: string, actor: number) {
+    const order = await this.client.get<RemoteOrder>(`/v1/production-orders/${enc(id)}`);
+    const issued = (order.operations ?? []).some(
+      (op) => op.kind === 'MATERIAL_ISSUE' && (op.status === 'POSTED' || op.status === 'PENDING'),
+    );
+    if (issued || order.status === 'IN_PROGRESS') return this.order(id);
+    if (order.status !== 'RELEASED')
+      throw new ConflictException('Chỉ bắt đầu được lệnh đã phát hành');
+    const availability = await this.availability(id);
+    if (!availability.sufficient) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'MATERIAL_SHORTAGE',
+        message: 'Thiếu vật tư, cần nhập kho trước khi bắt đầu sản xuất',
+        details: availability.data.filter((m) => Number(m.shortage) > 0),
       });
     }
-    if (dto.allowOver) body.allowOver = true;
-    const op = await this.client.post<RemoteOperation>(
-      `/v1/production-orders/${enc(id)}/material-issues`,
-      body,
-      actor,
-    );
-    return this.operationResult(op);
+    await this.client.post(`/v1/production-orders/${enc(id)}/material-issues`, {}, actor);
+    return this.order(id);
   }
 
-  async recordOutput(id: string, dto: OutputDto, actor: number) {
-    const body: Record<string, unknown> = {
-      goodQuantity: dto.goodQuantity,
-      scrapQuantity: dto.scrapQuantity ?? '0',
-    };
-    if (dto.batchNumber) {
-      body.batch = {
-        batchNumber: dto.batchNumber,
-        ...(dto.manufacturedOn ? { manufacturedOn: dto.manufacturedOn } : {}),
-        ...(dto.expiresOn ? { expiresOn: dto.expiresOn } : {}),
-      };
-    }
-    if (dto.allowOver) body.allowOver = true;
-    const op = await this.client.post<RemoteOperation>(
-      `/v1/production-orders/${enc(id)}/outputs`,
-      body,
-      actor,
+  /**
+   * Hoàn thành: nhập thành phẩm thực tế thành MỘT phiếu nhập rồi đóng lệnh.
+   * Gọi lại sau khi đã nhập (ví dụ bước đóng lệnh lỗi) không tạo phiếu nhập thứ hai.
+   */
+  async finish(id: string, dto: FinishOrderDto, actor: number) {
+    const order = await this.client.get<RemoteOrder>(`/v1/production-orders/${enc(id)}`);
+    if (order.status === 'COMPLETED') return this.order(id);
+    if (order.status !== 'IN_PROGRESS')
+      throw new ConflictException('Lệnh chưa bắt đầu sản xuất hoặc vật tư đang ghi kho');
+    const received = (order.operations ?? []).some(
+      (op) =>
+        op.kind === 'PRODUCTION_OUTPUT' &&
+        (op.status === 'POSTED' || op.status === 'PENDING') &&
+        Number(op.goodQuantity) > 0,
     );
-    return this.operationResult(op);
+    if (!received) {
+      await this.client.post(
+        `/v1/production-orders/${enc(id)}/outputs`,
+        {
+          goodQuantity: dto.goodQuantity,
+          scrapQuantity: dto.scrapQuantity ?? '0',
+          batch: {
+            batchNumber: dto.batchNumber,
+            ...(dto.manufacturedOn ? { manufacturedOn: dto.manufacturedOn } : {}),
+            ...(dto.expiresOn ? { expiresOn: dto.expiresOn } : {}),
+          },
+          allowOver: true,
+        },
+        actor,
+      );
+    }
+    await this.client.post(`/v1/production-orders/${enc(id)}/complete`, {}, actor);
+    return this.order(id);
   }
 
   private async warehouse(localId: number): Promise<string> {

@@ -19,10 +19,9 @@ import {
   BomListQueryDto,
   CreateBomDto,
   CreateOrderDto,
+  FinishOrderDto,
   ItemQueryDto,
-  MaterialIssueDto,
   OrderListQueryDto,
-  OutputDto,
   RejectBomDto,
   UpdateBomDto,
 } from './manufacturing.dto';
@@ -41,7 +40,7 @@ const ADMIN = 'ADMIN';
 /**
  * Trang sản xuất (manufacturing.kidoedu.edu.vn).
  * - Trưởng phòng R&D (RD): lập công thức, gửi duyệt; tạo / phát hành / huỷ lệnh sản xuất; làm được việc của nhân viên.
- * - Nhân viên R&D (RD_STAFF): xem; thực hiện lệnh (xuất vật tư, ghi thành phẩm, hoàn thành).
+ * - Nhân viên R&D (RD_STAFF): xem; thực hiện lệnh (bắt đầu sản xuất, hoàn thành).
  * - ADMIN: mọi việc, và là người duy nhất duyệt / trả lại công thức.
  * Mặc định (khai ở class) là quyền xem cho cả ba role; thao tác ghi khai riêng từng endpoint.
  */
@@ -146,18 +145,15 @@ export class ManufacturingController {
     return this.manufacturing.orderAction(id, 'cancel', me(req));
   }
 
-  @Post('orders/:id/material-issues')
-  issue(@Param('id') id: string, @Body() dto: MaterialIssueDto, @Req() req: AuthedRequest) {
-    return this.manufacturing.issueMaterials(id, dto, me(req));
+  /** Bắt đầu sản xuất: tự tạo phiếu xuất toàn bộ vật tư. */
+  @Post('orders/:id/start')
+  start(@Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.manufacturing.start(id, me(req));
   }
 
-  @Post('orders/:id/outputs')
-  output(@Param('id') id: string, @Body() dto: OutputDto, @Req() req: AuthedRequest) {
-    return this.manufacturing.recordOutput(id, dto, me(req));
-  }
-
-  @Post('orders/:id/complete')
-  complete(@Param('id') id: string, @Req() req: AuthedRequest) {
-    return this.manufacturing.orderAction(id, 'complete', me(req));
+  /** Hoàn thành: tự tạo phiếu nhập thành phẩm thực tế rồi đóng lệnh. */
+  @Post('orders/:id/finish')
+  finish(@Param('id') id: string, @Body() dto: FinishOrderDto, @Req() req: AuthedRequest) {
+    return this.manufacturing.finish(id, dto, me(req));
   }
 }
