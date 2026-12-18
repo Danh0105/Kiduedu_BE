@@ -6,12 +6,19 @@ import {
   ApproveBomDto,
   BomListQueryDto,
   CreateBomDto,
+  CreateOrderDto,
   ItemQueryDto,
+  MaterialIssueDto,
+  OrderListQueryDto,
+  OutputDto,
   RejectBomDto,
   UpdateBomDto,
 } from './manufacturing.dto';
 
+/** Trưởng phòng R&D: lập công thức, tạo / phát hành lệnh sản xuất. */
 export const RD_ROLE = 'RD';
+/** Nhân viên R&D (kỹ thuật): xem công thức đã duyệt, thực hiện lệnh sản xuất trên dây chuyền. */
+export const RD_STAFF_ROLE = 'RD_STAFF';
 /** Danh mục gốc đánh dấu vật tư; sản phẩm thuộc danh mục này (và danh mục con) là vật tư, vẫn đăng bán được. */
 export const MATERIAL_CATEGORY_NAME = 'Vật tư';
 
@@ -32,7 +39,44 @@ export interface ItemView {
   isMaterial: boolean;
 }
 
-interface RemoteBom {
+export interface RemoteMaterial {
+  itemId: string;
+  required: string;
+  issued: string;
+  pending: string;
+  remaining: string;
+}
+
+export interface RemoteOperation {
+  id: string;
+  orderId: string;
+  kind: string;
+  status: string;
+  lines: { itemId: string; quantity: string }[];
+  goodQuantity: string | null;
+  scrapQuantity: string | null;
+  error: unknown;
+  createdAt: string;
+  postedAt: string | null;
+}
+
+export interface RemoteOrder {
+  id: string;
+  code: string;
+  bomId: string;
+  outputItemId: string;
+  plannedQuantity: string;
+  goodQuantity: string;
+  scrapQuantity: string;
+  materialWarehouseId: string;
+  outputWarehouseId: string;
+  note: string | null;
+  status: string;
+  materials?: RemoteMaterial[];
+  operations?: RemoteOperation[];
+}
+
+export interface RemoteBom {
   id: string;
   code: string;
   revision: number;
@@ -161,6 +205,182 @@ export class ManufacturingService {
     );
   }
 
+  // ---------------- kho ----------------
+
+  async warehouses() {
+    const rows: { warehouse_id: number; warehouse_code: string; warehouse_name: string }[] =
+      await this.db.query(
+        'SELECT warehouse_id, warehouse_code, warehouse_name FROM warehouses ORDER BY warehouse_id',
+      );
+    return rows.map((w) => ({
+      id: Number(w.warehouse_id),
+      code: w.warehouse_code,
+      name: w.warehouse_name,
+    }));
+  }
+
+  // ---------------- lệnh sản xuất ----------------
+
+  async orders(q: OrderListQueryDto) {
+    const page = await this.client.get<{ data: RemoteOrder[]; page: unknown }>(
+      '/v1/production-orders',
+      {
+        status: q.status,
+        cursor: q.cursor,
+        limit: q.limit,
+      },
+    );
+    return { data: await this.presentOrders(page.data), page: page.page };
+  }
+
+  async order(id: string) {
+    const order = await this.client.get<RemoteOrder>(`/v1/production-orders/${enc(id)}`);
+    const [view] = await this.presentOrders([order]);
+    const bom = await this.client.get<RemoteBom>(`/v1/boms/${enc(order.bomId)}`);
+    return {
+      ...view,
+      bom: {
+        id: bom.id,
+        code: bom.code,
+        revision: bom.revision,
+        name: bom.name,
+        outputQuantity: bom.outputQuantity,
+      },
+    };
+  }
+
+  /** Nhu cầu vật tư so với tồn khả dụng ở kho xuất (chỉ khi lệnh đã phát hành). */
+  async availability(id: string) {
+    const res = await this.client.get<{
+      orderId: string;
+      sufficient: boolean;
+      data: (RemoteMaterial & { available: string; shortage: string })[];
+    }>(`/v1/production-orders/${enc(id)}/availability`);
+    const item = await this.itemLookup(res.data.map((m) => m.itemId));
+    return { ...res, data: res.data.map((m) => ({ ...m, item: item(m.itemId) })) };
+  }
+
+  async createOrder(dto: CreateOrderDto, actor: number) {
+    const body = {
+      bomId: dto.bomId,
+      plannedQuantity: dto.plannedQuantity,
+      materialWarehouseId: await this.warehouse(dto.materialWarehouseId),
+      outputWarehouseId: await this.warehouse(dto.outputWarehouseId),
+      ...(dto.note?.trim() ? { note: dto.note.trim() } : {}),
+    };
+    return this.orderResult(
+      await this.client.post<RemoteOrder>('/v1/production-orders', body, actor),
+    );
+  }
+
+  /** release | cancel | complete */
+  async orderAction(id: string, action: 'release' | 'cancel' | 'complete', actor: number) {
+    return this.orderResult(
+      await this.client.post<RemoteOrder>(`/v1/production-orders/${enc(id)}/${action}`, {}, actor),
+    );
+  }
+
+  async issueMaterials(id: string, dto: MaterialIssueDto, actor: number) {
+    const body: Record<string, unknown> = {};
+    if (dto.lines?.length) {
+      const ids = dto.lines.map((l) => l.variantId);
+      if (new Set(ids).size !== ids.length) throw new BadRequestException('Một vật tư bị lặp');
+      const links: { local_id: string; platform_id: string }[] = await this.db.query(
+        `SELECT local_id, platform_id FROM inventory_platform_links WHERE kind = 'variant' AND local_id = ANY($1::bigint[])`,
+        [ids],
+      );
+      const itemOf = new Map(links.map((l) => [Number(l.local_id), l.platform_id]));
+      body.lines = dto.lines.map((l) => {
+        const itemId = itemOf.get(l.variantId);
+        if (!itemId) throw new BadRequestException(`Phân loại ${l.variantId} không có trong lệnh`);
+        return { itemId, quantity: l.quantity };
+      });
+    }
+    if (dto.allowOver) body.allowOver = true;
+    const op = await this.client.post<RemoteOperation>(
+      `/v1/production-orders/${enc(id)}/material-issues`,
+      body,
+      actor,
+    );
+    return this.operationResult(op);
+  }
+
+  async recordOutput(id: string, dto: OutputDto, actor: number) {
+    const body: Record<string, unknown> = {
+      goodQuantity: dto.goodQuantity,
+      scrapQuantity: dto.scrapQuantity ?? '0',
+    };
+    if (dto.batchNumber) {
+      body.batch = {
+        batchNumber: dto.batchNumber,
+        ...(dto.manufacturedOn ? { manufacturedOn: dto.manufacturedOn } : {}),
+        ...(dto.expiresOn ? { expiresOn: dto.expiresOn } : {}),
+      };
+    }
+    if (dto.allowOver) body.allowOver = true;
+    const op = await this.client.post<RemoteOperation>(
+      `/v1/production-orders/${enc(id)}/outputs`,
+      body,
+      actor,
+    );
+    return this.operationResult(op);
+  }
+
+  private async warehouse(localId: number): Promise<string> {
+    const [w] = await this.db.query('SELECT 1 FROM warehouses WHERE warehouse_id = $1', [localId]);
+    if (!w) throw new BadRequestException(`Kho ${localId} không tồn tại`);
+    return this.links.ensureWarehouse(localId);
+  }
+
+  private async orderResult(order: RemoteOrder) {
+    return (await this.presentOrders([order]))[0];
+  }
+
+  private async operationResult(op: RemoteOperation) {
+    const item = await this.itemLookup(op.lines.map((l) => l.itemId));
+    return { ...op, lines: op.lines.map((l) => ({ ...l, item: item(l.itemId) })) };
+  }
+
+  private async presentOrders(orders: RemoteOrder[]) {
+    const item = await this.itemLookup(
+      orders.flatMap((o) => [
+        o.outputItemId,
+        ...(o.materials ?? []).map((m) => m.itemId),
+        ...(o.operations ?? []).flatMap((op) => op.lines.map((l) => l.itemId)),
+      ]),
+    );
+    const whIds = [...new Set(orders.flatMap((o) => [o.materialWarehouseId, o.outputWarehouseId]))];
+    const wh = new Map<string, { id: number; name: string } | null>();
+    if (whIds.length) {
+      const links: { local_id: string; platform_id: string; warehouse_name: string | null }[] =
+        await this.db.query(
+          `SELECT l.local_id, l.platform_id, w.warehouse_name FROM inventory_platform_links l
+          LEFT JOIN warehouses w ON w.warehouse_id = l.local_id
+         WHERE l.kind = 'warehouse' AND l.platform_id = ANY($1::text[])`,
+          [whIds],
+        );
+      for (const l of links)
+        wh.set(l.platform_id, { id: Number(l.local_id), name: l.warehouse_name ?? '' });
+    }
+    return orders.map((o) => ({
+      ...o,
+      output: item(o.outputItemId),
+      materialWarehouse: wh.get(o.materialWarehouseId) ?? null,
+      outputWarehouse: wh.get(o.outputWarehouseId) ?? null,
+      ...(o.materials
+        ? { materials: o.materials.map((m) => ({ ...m, item: item(m.itemId) })) }
+        : {}),
+      ...(o.operations
+        ? {
+            operations: o.operations.map((op) => ({
+              ...op,
+              lines: op.lines.map((l) => ({ ...l, item: item(l.itemId) })),
+            })),
+          }
+        : {}),
+    }));
+  }
+
   // ---------------- helpers ----------------
 
   private async outputItem(variantId: number): Promise<string> {
@@ -206,15 +426,9 @@ export class ManufacturingService {
     return map;
   }
 
-  private async one(bom: RemoteBom) {
-    return (await this.present([bom]))[0];
-  }
-
-  /** Gắn thông tin sản phẩm (theo mặt hàng kho) và tên người tạo / gửi / duyệt. */
-  private async present(boms: RemoteBom[]) {
-    const itemIds = [
-      ...new Set(boms.flatMap((b) => [b.outputItemId, ...(b.lines ?? []).map((l) => l.itemId)])),
-    ];
+  /** Mặt hàng kho (uuid) → phân loại sản phẩm, qua bảng inventory_platform_links. */
+  private async itemLookup(rawIds: string[]): Promise<(itemId: string) => ItemView | null> {
+    const itemIds = [...new Set(rawIds)];
     const variantOf = new Map<string, number>();
     if (itemIds.length) {
       const links: { local_id: string; platform_id: string }[] = await this.db.query(
@@ -233,10 +447,21 @@ export class ManufacturingService {
       );
       for (const r of rows) views.set(Number(r.variant_id), itemView(r));
     }
-    const item = (itemId: string) => {
+    return (itemId: string) => {
       const v = variantOf.get(itemId);
       return (v !== undefined && views.get(v)) || null;
     };
+  }
+
+  private async one(bom: RemoteBom) {
+    return (await this.present([bom]))[0];
+  }
+
+  /** Gắn thông tin sản phẩm (theo mặt hàng kho) và tên người tạo / gửi / duyệt. */
+  private async present(boms: RemoteBom[]) {
+    const item = await this.itemLookup(
+      boms.flatMap((b) => [b.outputItemId, ...(b.lines ?? []).map((l) => l.itemId)]),
+    );
 
     const userIds = [
       ...new Set(

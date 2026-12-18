@@ -1,5 +1,8 @@
 import { jest } from '@jest/globals';
 import { BadRequestException } from '@nestjs/common';
+import 'reflect-metadata';
+import { ROLES_KEY } from 'src/auth/roles.decorator';
+import { ManufacturingController } from './manufacturing.controller';
 import { ManufacturingService, actorUserId } from './manufacturing.service';
 
 const row = (id: number, isMaterial: boolean) => ({
@@ -84,8 +87,83 @@ describe('ManufacturingService.create', () => {
 describe('ManufacturingService.approve', () => {
   it('chỉ duyệt công thức đang chờ duyệt', async () => {
     const { svc, client } = setup([]);
-    client.get.mockResolvedValue({ id: 'b1', status: 'DRAFT' });
+    client.get.mockResolvedValue({ id: 'b1', status: 'DRAFT' } as never);
     await expect(svc.approve('b1', {}, 1)).rejects.toThrow(/chờ duyệt/);
     expect(client.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('lệnh sản xuất', () => {
+  it('xuất vật tư: đổi phân loại → mặt hàng kho theo inventory_platform_links', async () => {
+    const { svc, db, client } = setup([]);
+    db.query
+      .mockResolvedValueOnce([{ local_id: '2', platform_id: 'item-2' }] as never)
+      .mockResolvedValue([] as never);
+    client.post.mockResolvedValueOnce({
+      id: 'op1',
+      status: 'POSTED',
+      lines: [{ itemId: 'item-2', quantity: '3' }],
+    } as never);
+    await svc.issueMaterials('o1', { lines: [{ variantId: 2, quantity: '3' }] }, 9);
+    expect(client.post).toHaveBeenCalledWith(
+      '/v1/production-orders/o1/material-issues',
+      { lines: [{ itemId: 'item-2', quantity: '3' }] },
+      9,
+    );
+  });
+
+  it('xuất vật tư: phân loại chưa có mặt hàng kho → 400, không gọi service', async () => {
+    const { svc, client } = setup([]);
+    await expect(
+      svc.issueMaterials('o1', { lines: [{ variantId: 5, quantity: '1' }] }, 9),
+    ).rejects.toThrow(BadRequestException);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it('ghi thành phẩm: gửi lô khi có số lô', async () => {
+    const { svc, client } = setup([]);
+    client.post.mockResolvedValueOnce({ id: 'op2', status: 'POSTED', lines: [] } as never);
+    await svc.recordOutput(
+      'o1',
+      { goodQuantity: '10', batchNumber: 'LO-1', manufacturedOn: '2026-12-18' },
+      9,
+    );
+    expect(client.post).toHaveBeenCalledWith(
+      '/v1/production-orders/o1/outputs',
+      {
+        goodQuantity: '10',
+        scrapQuantity: '0',
+        batch: { batchNumber: 'LO-1', manufacturedOn: '2026-12-18' },
+      },
+      9,
+    );
+  });
+});
+
+describe('phân quyền ManufacturingController', () => {
+  const roles = (name?: keyof ManufacturingController) =>
+    Reflect.getMetadata(
+      ROLES_KEY,
+      name ? ManufacturingController.prototype[name] : ManufacturingController,
+    );
+  it('xem: cả RD, RD_STAFF, ADMIN', () => {
+    expect(roles()).toEqual(['RD', 'RD_STAFF', 'ADMIN']);
+  });
+  it('công thức và tạo / phát hành lệnh: RD, ADMIN; duyệt: chỉ ADMIN', () => {
+    for (const m of [
+      'create',
+      'update',
+      'submit',
+      'revise',
+      'createOrder',
+      'release',
+      'cancel',
+    ] as const)
+      expect(roles(m)).toEqual(['RD', 'ADMIN']);
+    expect(roles('approve')).toEqual(['ADMIN']);
+    expect(roles('reject')).toEqual(['ADMIN']);
+  });
+  it('thực hiện lệnh: dùng quyền mặc định (gồm RD_STAFF)', () => {
+    for (const m of ['issue', 'output', 'complete'] as const) expect(roles(m)).toBeUndefined();
   });
 });
