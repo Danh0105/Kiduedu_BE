@@ -7,26 +7,15 @@ import {
   UploadedFile,
   BadRequestException,
   Param,
-  Query,
-  Res,
+  ParseIntPipe,
   Patch,
 } from '@nestjs/common';
 import { ParticipantsService } from './participants.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import * as XLSX from 'xlsx';
-import { diskStorage } from 'multer';
-import { extname } from 'path';
-import type { Response } from 'express';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Participant } from './participant.entity';
 @Controller('participants')
 export class ParticipantsController {
-  constructor(
-    private readonly service: ParticipantsService,
-    @InjectRepository(Participant)
-    private readonly repo: Repository<Participant>,
-  ) {}
+  constructor(private readonly service: ParticipantsService) {}
   @Post()
   create(@Body() body: any) {
     return this.service.createOne(body);
@@ -95,37 +84,12 @@ export class ParticipantsController {
     return this.service.getCheckedIn();
   }
   @Post('checkin/avatar/:id')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: './public/uploads/checkin',
-        filename: (req, file, cb) => {
-          const ext = extname(file.originalname);
-          const filename = `checkin_${Date.now()}${ext}`;
-          cb(null, filename);
-        },
-      }),
-      fileFilter: (req, file, cb) => {
-        if (!file.mimetype.startsWith('image/')) {
-          return cb(new BadRequestException('Chỉ cho phép ảnh'), false);
-        }
-        cb(null, true);
-      },
-    }),
-  )
-  async uploadCheckinAvatar(@Param('id') id: number, @UploadedFile() file: Express.Multer.File) {
-    const participant = await this.repo.findOneBy({ id });
-
-    if (!participant) {
-      throw new BadRequestException('Không tìm thấy người tham gia');
-    }
-
-    participant.avatar = `/uploads/checkin/${file.filename}`;
-    await this.repo.save(participant);
-
-    return {
-      message: 'Upload ảnh thành công',
-      avatar: participant.avatar,
-    };
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  uploadCheckinAvatar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('qrCode') qrCode: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.service.completeCheckIn(id, qrCode, file?.buffer);
   }
 }

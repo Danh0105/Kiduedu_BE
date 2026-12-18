@@ -1,6 +1,8 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { And, IsNull, Not, Repository } from 'typeorm';
+import { mkdir, unlink, writeFile } from 'fs/promises';
+import { join } from 'path';
 import { Participant } from './participant.entity';
 import { v4 as uuidv4 } from 'uuid';
 import { EmailQueueService } from 'src/email/email.queue.service';
@@ -102,23 +104,60 @@ export class ParticipantsService {
     return this.getRemaining();
   }
   async checkInByQr(qrCode: string) {
-    const participant = await this.repo.findOne({
-      where: { qrCode },
-    });
+    if (typeof qrCode !== 'string' || !qrCode.trim()) {
+      throw new BadRequestException('QR không hợp lệ');
+    }
+
+    const participant = await this.repo.findOne({ where: { qrCode } });
 
     if (!participant) {
       throw new BadRequestException('QR không hợp lệ');
     }
 
-    if (participant.isCheckedIn) {
+    if (participant.isCheckedIn && participant.avatar) {
       throw new BadRequestException('Đã check-in trước đó');
     }
 
-    participant.isCheckedIn = true;
-    participant.checkedInAt = new Date();
+    return { id: participant.id, fullName: participant.fullName, isCheckedIn: false };
+  }
 
-    await this.repo.save(participant);
-    return participant;
+  async completeCheckIn(id: number, qrCode: string, photo?: Buffer) {
+    if (
+      !photo ||
+      photo.length < 5 ||
+      !photo.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ||
+      !photo.subarray(-2).equals(Buffer.from([0xff, 0xd9]))
+    ) {
+      throw new BadRequestException('Vui lòng chụp và xác nhận ảnh JPEG');
+    }
+
+    const participant = await this.checkInByQr(qrCode);
+    if (participant.id !== id) {
+      throw new BadRequestException('QR không hợp lệ');
+    }
+
+    const filename = `checkin_${uuidv4()}.jpg`;
+    const directory = join(process.cwd(), 'public', 'uploads', 'checkin');
+    const path = join(directory, filename);
+    const avatar = `/uploads/checkin/${filename}`;
+    const checkedInAt = new Date();
+
+    await mkdir(directory, { recursive: true });
+    try {
+      await writeFile(path, photo);
+      const result = await this.repo.update(
+        [{ id, qrCode, isCheckedIn: false }, { id, qrCode, avatar: IsNull() }, { id, qrCode, avatar: '' }],
+        { avatar, isCheckedIn: true, checkedInAt },
+      );
+      if (result.affected !== 1) {
+        throw new BadRequestException('Đã check-in trước đó');
+      }
+    } catch (error) {
+      await unlink(path).catch(() => undefined);
+      throw error;
+    }
+
+    return { avatar, isCheckedIn: true, checkedInAt };
   }
 
   async sendInviteEmail(participantId: number) {
@@ -195,7 +234,7 @@ export class ParticipantsService {
   }
   async getCheckedIn() {
     return this.repo.find({
-      where: { isCheckedIn: true },
+      where: { isCheckedIn: true, avatar: And(Not(IsNull()), Not('')) },
       order: { checkedInAt: 'DESC' },
     });
   }
