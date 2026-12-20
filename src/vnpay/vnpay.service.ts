@@ -8,6 +8,7 @@ import { Order } from 'src/orders/entities/order.entity';
 import * as crypto from 'crypto';
 import * as qs from 'qs';
 import { Request } from 'express';
+import type { CreateVnpayPaymentDto } from './dto/create-vnpay-payment.dto';
 @Injectable()
 export class VnpayService {
   constructor(
@@ -17,13 +18,7 @@ export class VnpayService {
     private readonly orderRepo: Repository<Order>,
   ) {}
 
-  async createPaymentUrl(body: {
-    amount: number;
-    orderId: string;
-    orderDescription?: string;
-    orderType?: string;
-    bankCode?: string;
-  }) {
+  async createPaymentUrl(body: CreateVnpayPaymentDto) {
     const vnpay = new VNPay({
       tmnCode: this.configService.get<string>('VNP_TMNCODE')!,
       secureSecret: this.configService.get<string>('VNP_HASHSECRET')!,

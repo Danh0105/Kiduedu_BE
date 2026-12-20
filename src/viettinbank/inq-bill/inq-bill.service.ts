@@ -1,11 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { InqBillRequestDto } from './inq-bill-request.dto';
+import { InqBillDataDto, InqBillHeaderDto, InqBillRequestDto } from './inq-bill-request.dto';
 import { InqBillResponseDto } from './inq-bill-response.dto';
 import { CryptoKeyService } from '../crypto/crypto-key.service';
 import { Order } from 'src/orders/entities/order.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TcnVendingService } from '../../tcn-vending/tcn-vending.service';
+
+/** Dữ liệu tối thiểu để dựng phản hồi lỗi (kể cả khi request thiếu header / data). */
+interface InqBillErrorSource {
+  header: Pick<
+    InqBillHeaderDto,
+    'msgId' | 'msgType' | 'channelId' | 'providerId' | 'merchantId' | 'productId'
+  >;
+  data: Partial<InqBillDataDto>;
+}
 
 @Injectable()
 export class InqBillService {
@@ -29,7 +38,7 @@ export class InqBillService {
     );
   }
 
-  private n(v: any): string {
+  private n(v: string | number | null | undefined): string {
     return v === null || v === undefined ? '' : String(v);
   }
 
@@ -41,17 +50,15 @@ export class InqBillService {
     if (!header || !data) {
       return this.buildError(
         {
-          header:
-            header ??
-            ({
-              msgId: '',
-              msgType: '1110',
-              channelId: '',
-              providerId: '',
-              merchantId: '',
-              productId: '',
-            } as any),
-          data: data ?? ({} as any),
+          header: header ?? {
+            msgId: '',
+            msgType: '1110',
+            channelId: '',
+            providerId: '',
+            merchantId: '',
+            productId: '',
+          },
+          data: data ?? {},
         },
         '99',
         'Sai cấu trúc dữ liệu',
@@ -144,16 +151,16 @@ export class InqBillService {
   }
 
   private buildError(
-    dto: InqBillRequestDto,
+    dto: InqBillErrorSource,
     errorCode: string,
     errorDesc: string,
   ): InqBillResponseDto {
     const { header, data } = dto;
 
     const details = {
-      transId: data.transId,
-      transTime: data.transTime,
-      custCode: data.custCode,
+      transId: data.transId ?? '',
+      transTime: data.transTime ?? '',
+      custCode: data.custCode ?? '',
       custName: '',
       billId: null,
       amount: '0',

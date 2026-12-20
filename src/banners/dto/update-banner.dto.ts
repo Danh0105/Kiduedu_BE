@@ -1,9 +1,11 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { CreateBannerDto } from './create-banner.dto';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional } from 'class-validator';
+import { CreateBannerDto, toBoolean } from './create-banner.dto';
 
 export class UpdateBannerDto extends PartialType(CreateBannerDto) {
   @IsOptional()
+  @Transform(toBoolean)
   @IsBoolean()
   clear?: boolean;
 }

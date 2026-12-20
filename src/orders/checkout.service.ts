@@ -11,6 +11,7 @@ import { PaymentMethodsService } from 'src/payment-methods/payment-methods.servi
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
 import { Promotion } from 'src/promotions/entities/promotion.entity';
 import { allocateDiscount, computeDiscount, PromotionLine } from 'src/promotions/promotion-rules';
+import { loadAncestorIds } from 'src/categories/category-tree';
 import { CheckoutDto } from './dto/checkout.dto';
 import { Order } from './entities/order.entity';
 import { CustomerSale } from 'src/customers/entities/customer-sale.entity';
@@ -245,12 +246,25 @@ export class CheckoutService {
       });
       if (!promotion) throw new BadRequestException('Khuyến mãi không hợp lệ');
 
-      const promoLines: PromotionLine[] = lines.map((line) => ({
-        productDetailId: line.variant.productDetailId,
-        productId: line.variant.productId,
-        categoryId: line.variant.product?.categoryId ?? null,
-        amount: line.gross,
-      }));
+      // KM theo danh mục áp cho cả danh mục con → cần chuỗi danh mục cha của từng dòng.
+      const ancestors =
+        promotion.type === 'CATEGORY'
+          ? await loadAncestorIds(
+              m,
+              lines.map((line) => Number(line.variant.product?.categoryId)),
+            )
+          : new Map<number, number[]>();
+      const promoLines: PromotionLine[] = lines.map((line) => {
+        const categoryId = line.variant.product?.categoryId ?? null;
+        return {
+          productDetailId: line.variant.productDetailId,
+          productId: line.variant.productId,
+          categoryId,
+          categoryIds:
+            categoryId == null ? [] : (ancestors.get(Number(categoryId)) ?? [categoryId]),
+          amount: line.gross,
+        };
+      });
       try {
         const { discountAmount } = computeDiscount(promotion, promoLines);
         discounts = allocateDiscount(promotion, promoLines, discountAmount);

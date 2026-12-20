@@ -14,7 +14,6 @@ import {
 } from './entities/product-detail.entity';
 import { ProductDetailPrice } from './entities/product-detail-price.entity';
 import { ProductDetailAttributeValue } from './entities/product-detail-attribute-value.entity';
-import { CategoryAttribute } from 'src/products/entities/category-attribute.entity';
 import { Attribute } from 'src/products/entities/attribute.entity';
 import { Product } from 'src/products/entities/product.entity';
 import { ProductUnit } from 'src/product-units/product-unit.entity';
@@ -25,40 +24,48 @@ import {
   AttrDef,
   AttrInput,
   ValueRow,
-  assertAxisDefs,
   axisSignature,
   buildDetailName,
   cartesian,
   findDuplicateSignatures,
+  isOptionAttr,
   normalizeAttributeValues,
 } from './product-detail-eav';
 import { ListVariantsQuery } from 'src/product-variant/dto/list-variant-query.dto';
 import { PRICE_TYPES, sellPricesOnly } from './price-types';
+import { DetailInputDto } from './dto/detail-input.dto';
 
-/** Body một product detail (nhận cả tên trường cũ variantId/variantName của FE cũ). */
-export interface DetailInput {
-  productDetailId?: number | string;
-  variantId?: number | string;
-  name?: string;
-  variantName?: string;
-  barcode?: string | null;
-  status?: number | string;
-  specs?: unknown;
-  unitId?: number | string | null;
-  trackingType?: string;
-  allocationStrategy?: string;
-  requireExpiry?: boolean | string;
-  lowStockThreshold?: number | string | null;
-  attributes?: AttrInput[];
-  /** true = kết thúc giá khuyến mãi đang/sắp áp dụng (trước khi thêm prices mới). */
-  endPromo?: boolean | string;
-  prices?: {
-    price: number | string;
-    priceType?: string;
-    currencyCode?: string;
-    startAt?: string;
-    endAt?: string;
-  }[];
+/** Body một product detail — xem DetailInputDto (đã qua ValidationPipe). */
+export type DetailInput = DetailInputDto;
+
+/** Thuộc tính đã chuẩn hoá trả cho client (formatAttributes). */
+export type FormattedAttribute = Record<string, unknown>;
+
+/** Nhóm option sản phẩm đang dùng (axesOf). */
+export interface ProductAxis {
+  attributeId: number;
+  code: string;
+  name: string;
+  options: { optionId: number; value: string; label: string }[];
+}
+
+/** Dòng raw SQL dùng trong service. */
+interface UsedRow {
+  used: boolean;
+}
+interface RegclassRow {
+  ok: boolean;
+}
+interface ProductLockRow {
+  product_id: number | string;
+  category_id: number | string | null;
+  created_by: number | string | null;
+}
+interface CurrentPriceRow {
+  product_detail_id: number | string;
+  price: string | number;
+  price_type: string;
+  currency_code: string;
 }
 
 const DEFAULT_UNIT_CODE = 'pcs';
@@ -78,41 +85,21 @@ export class ProductDetailsService {
   /**
    * Thuộc tính dùng chung toàn hệ thống: mọi product detail dùng được mọi thuộc tính đang hoạt động
    * (vd "Chất liệu" khai báo một lần, áo thun đỏ và áo thun trắng cùng dùng).
-   * category_attributes chỉ bổ sung vai trò trong danh mục: trục biến thể / bắt buộc / lọc / thứ tự / nhóm.
    */
-  async loadDefs(m: EntityManager, categoryId: number | null | undefined): Promise<AttrDef[]> {
-    const [attrs, roles] = await Promise.all([
-      m.find(Attribute, { where: { status: 1 }, relations: { options: true } }),
-      categoryId
-        ? m.find(CategoryAttribute, { where: { category_id: categoryId } })
-        : Promise.resolve([] as CategoryAttribute[]),
-    ]);
-    const roleOf = new Map(roles.map((r) => [r.attribute_id, r]));
+  async loadDefs(m: EntityManager): Promise<AttrDef[]> {
+    const attrs = await m.find(Attribute, { where: { status: 1 }, relations: { options: true } });
     return attrs
-      .map((a) => {
-        const r = roleOf.get(a.attributeId);
-        return {
-          attributeId: a.attributeId,
-          code: a.code,
-          name: a.name,
-          dataType: a.dataType,
-          unit: a.unit,
-          isVariantAxis: r?.isVariantAxis ?? false,
-          isRequired: r?.isRequired ?? false,
-          isFilterable: r?.isFilterable ?? false,
-          sortOrder: r?.sortOrder ?? 1000,
-          groupName: r?.groupName ?? null,
-          options: (a.options ?? [])
-            .sort((x, y) => x.sortOrder - y.sortOrder || x.optionId - y.optionId)
-            .map((o) => ({
-              optionId: o.optionId,
-              value: o.value,
-              label: o.label,
-              status: o.status,
-            })),
-        };
-      })
-      .sort((x, y) => x.sortOrder - y.sortOrder || x.attributeId - y.attributeId);
+      .map((a) => ({
+        attributeId: a.attributeId,
+        code: a.code,
+        name: a.name,
+        dataType: a.dataType,
+        unit: a.unit,
+        options: (a.options ?? [])
+          .sort((x, y) => x.sortOrder - y.sortOrder || x.optionId - y.optionId)
+          .map((o) => ({ optionId: o.optionId, value: o.value, label: o.label, status: o.status })),
+      }))
+      .sort((x, y) => x.attributeId - y.attributeId);
   }
 
   private async defaultUnitId(m: EntityManager): Promise<number | null> {
@@ -122,7 +109,7 @@ export class ProductDetailsService {
 
   /** SKU đã phát sinh đơn/kho (hoặc đã có item trên Platform) → khoá kiểu theo dõi & đơn vị, không xoá cứng. */
   async isUsed(m: EntityManager | DataSource, detailId: number): Promise<boolean> {
-    const [row] = await m.query(
+    const [row]: UsedRow[] = await m.query(
       `SELECT EXISTS (SELECT 1 FROM order_items WHERE product_detail_id = $1)
            OR EXISTS (SELECT 1 FROM inventory_receipt_items WHERE product_detail_id = $1)
            OR EXISTS (SELECT 1 FROM inventory_issue_items WHERE product_detail_id = $1)
@@ -131,11 +118,11 @@ export class ProductDetailsService {
       [detailId],
     );
     if (row?.used) return true;
-    const [reg] = await m.query(
+    const [reg]: RegclassRow[] = await m.query(
       `SELECT to_regclass('public.inventory_platform_links') IS NOT NULL AS ok`,
     );
     if (!reg?.ok) return false;
-    const [link] = await m.query(
+    const [link]: unknown[] = await m.query(
       `SELECT 1 FROM inventory_platform_links WHERE kind = 'variant' AND local_id = $1 LIMIT 1`,
       [detailId],
     );
@@ -154,8 +141,7 @@ export class ProductDetailsService {
     user?: AuthUser | null,
   ): Promise<number[]> {
     if (!Array.isArray(inputs)) throw new BadRequestException('variants/details phải là mảng');
-    const defs = await this.loadDefs(m, product.categoryId);
-    assertAxisDefs(defs);
+    const defs = await this.loadDefs(m);
     const touched: number[] = [];
     let defaultUnit: number | null | undefined;
 
@@ -187,26 +173,22 @@ export class ProductDetailsService {
         detail.unitId = defaultUnit;
       }
 
-      const mustCheck = !id && defs.some((d) => d.isVariantAxis || d.isRequired);
       const rows =
-        input.attributes !== undefined || mustCheck
-          ? normalizeAttributeValues(defs, input.attributes ?? [])
-          : null;
+        input.attributes !== undefined ? normalizeAttributeValues(defs, input.attributes) : null;
       const name = String(input.name ?? input.variantName ?? '').trim();
       if (name) detail.name = name;
       else if (!detail.name) {
         const auto = rows ? buildDetailName(defs, rows) : null;
         if (!auto)
           throw new BadRequestException(
-            'Tên sản phẩm chi tiết là bắt buộc (hoặc chọn đủ thuộc tính trục biến thể)',
+            'Tên sản phẩm chi tiết là bắt buộc (hoặc chọn option để tự đặt tên)',
           );
         detail.name = auto;
       }
 
       await m.save(detail);
       if (rows) await this.replaceValues(m, detail.productDetailId, rows);
-      if (input.endPromo === true || input.endPromo === 'true')
-        await this.endPromo(m, detail.productDetailId);
+      if (input.endPromo === true) await this.endPromo(m, detail.productDetailId);
       if (input.prices !== undefined) await this.addPrices(m, detail.productDetailId, input.prices);
       touched.push(detail.productDetailId);
     }
@@ -218,7 +200,7 @@ export class ProductDetailsService {
   private async applyFields(m: EntityManager, d: ProductDetail, input: DetailInput, used: boolean) {
     if (input.barcode !== undefined)
       d.barcode = input.barcode ? String(input.barcode).trim().slice(0, 100) : null;
-    if (input.specs !== undefined) d.specs = (input.specs ?? {}) as Record<string, any>;
+    if (input.specs !== undefined) d.specs = input.specs ?? {};
     if (input.status !== undefined) {
       const s = Number(input.status);
       if (![0, 1].includes(s)) throw new BadRequestException('status phải là 0 hoặc 1');
@@ -239,7 +221,7 @@ export class ProductDetailsService {
       d.trackingType = t as ProductDetail['trackingType'];
     }
     if (input.unitId !== undefined) {
-      const unitId = input.unitId == null || input.unitId === '' ? null : Number(input.unitId);
+      const unitId = input.unitId == null ? null : Number(input.unitId);
       if (unitId != null) {
         const unit = await m.findOne(ProductUnit, { where: { unitId } });
         if (!unit || unit.status !== 1)
@@ -248,8 +230,7 @@ export class ProductDetailsService {
       if (used && unitId !== d.unitId) lockedChange('đơn vị tính');
       d.unitId = unitId;
     }
-    if (input.requireExpiry !== undefined)
-      d.requireExpiry = input.requireExpiry === true || input.requireExpiry === 'true';
+    if (input.requireExpiry !== undefined) d.requireExpiry = input.requireExpiry === true;
     if (input.allocationStrategy !== undefined) {
       const a = String(input.allocationStrategy).toUpperCase();
       if (!(ALLOCATION_STRATEGIES as readonly string[]).includes(a))
@@ -263,7 +244,7 @@ export class ProductDetailsService {
     }
     if (input.lowStockThreshold !== undefined) {
       const v = input.lowStockThreshold;
-      const n = v == null || v === '' ? null : Number(v);
+      const n = v == null ? null : Number(v);
       if (n != null && (!Number.isInteger(n) || n < 0))
         throw new BadRequestException('lowStockThreshold phải là số nguyên ≥ 0');
       d.lowStockThreshold = n;
@@ -346,7 +327,6 @@ export class ProductDetailsService {
 
   /** Hai product detail (chưa xoá) cùng sản phẩm không được trùng tổ hợp trục biến thể. */
   private async assertUniqueAxes(m: EntityManager, productId: number, defs: AttrDef[]) {
-    if (!defs.some((d) => d.isVariantAxis)) return;
     const list = await m.find(ProductDetail, {
       where: { productId, deletedAt: IsNull() },
       relations: { attributeValues: true },
@@ -371,30 +351,29 @@ export class ProductDetailsService {
   /** Sinh các product detail còn thiếu từ các option đã chọn cho từng trục. axes: { [code|attributeId]: optionId[] }. */
   async generate(productId: number, axes: Record<string, (number | string)[]>, user: AuthUser) {
     const created = await this.ds.transaction(async (m) => {
-      const product = await this.lockProduct(m, productId, user);
-      const defs = await this.loadDefs(m, product.categoryId);
-      assertAxisDefs(defs);
-      const axisDefs = defs.filter((d) => d.isVariantAxis);
-      if (!axisDefs.length)
-        throw new BadRequestException('Danh mục của sản phẩm chưa có thuộc tính trục biến thể');
-      if (!axes || typeof axes !== 'object') throw new BadRequestException('axes không hợp lệ');
+      await this.lockProduct(m, productId, user);
+      const defs = await this.loadDefs(m);
+      if (!axes || typeof axes !== 'object' || !Object.keys(axes).length)
+        throw new BadRequestException('Chọn ít nhất một nhóm option');
       const keys = Object.keys(axes);
-      const unknown = keys.filter(
-        (k) => !axisDefs.some((d) => d.code === k || String(d.attributeId) === k),
+      const axisDefs = keys.map((k) =>
+        defs.find((d) => d.code === k || String(d.attributeId) === k),
       );
+      const unknown = keys.filter((k, i) => !isOptionAttr(axisDefs[i]));
       if (unknown.length)
-        throw new BadRequestException(`Không phải thuộc tính trục biến thể: ${unknown.join(', ')}`);
-      const lists = axisDefs.map((d) => {
-        const refs = axes[d.code] ?? axes[String(d.attributeId)];
+        throw new BadRequestException(
+          `Không phải nhóm option (thuộc tính kiểu SELECT): ${unknown.join(', ')}`,
+        );
+      const lists = (axisDefs as AttrDef[]).map((d, i) => {
+        const refs = axes[keys[i]];
         if (!Array.isArray(refs) || !refs.length)
           throw new BadRequestException(`Chọn ít nhất một giá trị cho ${d.name}`);
         return [
           ...new Set(
             refs.map(
               (r) =>
-                normalizeAttributeValues([d], [{ attributeId: d.attributeId, optionId: r }], {
-                  partial: true,
-                })[0].optionId!,
+                normalizeAttributeValues([d], [{ attributeId: d.attributeId, optionId: r }])[0]
+                  .optionId!,
             ),
           ),
         ].map((optionId) => ({ attributeId: d.attributeId, optionId }));
@@ -446,9 +425,9 @@ export class ProductDetailsService {
   /** Ghi một (vài) thuộc tính KHÔNG phải trục cho mọi product detail của sản phẩm (vd Xuất xứ). */
   async applyCommonAttributes(productId: number, inputs: AttrInput[], user: AuthUser) {
     await this.ds.transaction(async (m) => {
-      const product = await this.lockProduct(m, productId, user);
-      const defs = await this.loadDefs(m, product.categoryId);
-      const rows = normalizeAttributeValues(defs, inputs, { partial: true });
+      await this.lockProduct(m, productId, user);
+      const defs = await this.loadDefs(m);
+      const rows = normalizeAttributeValues(defs, inputs);
       const ids = [
         ...new Set(
           (inputs ?? []).map(
@@ -458,20 +437,10 @@ export class ProductDetailsService {
           ),
         ),
       ];
-      const axis = defs.filter((d) => d.isVariantAxis && ids.includes(d.attributeId));
-      if (axis.length)
+      const options = defs.filter((d) => isOptionAttr(d) && ids.includes(d.attributeId));
+      if (options.length)
         throw new BadRequestException(
-          `Không áp dụng chung được thuộc tính trục biến thể: ${axis.map((d) => d.name).join(', ')}`,
-        );
-      const required = defs.filter(
-        (d) =>
-          d.isRequired &&
-          ids.includes(d.attributeId) &&
-          !rows.some((r) => r.attributeId === d.attributeId),
-      );
-      if (required.length)
-        throw new BadRequestException(
-          `Thuộc tính bắt buộc không được để trống: ${required.map((d) => d.name).join(', ')}`,
+          `Nhóm option gán theo từng SKU, không áp dụng chung được: ${options.map((d) => d.name).join(', ')}`,
         );
       const list = await m.find(ProductDetail, { where: { productId, deletedAt: IsNull() } });
       for (const d of list) await this.replaceValues(m, d.productDetailId, rows, ids);
@@ -521,7 +490,7 @@ export class ProductDetailsService {
   }
 
   private async lockProduct(m: EntityManager, productId: number, user?: AuthUser | null) {
-    const [row] = await m.query(
+    const [row]: ProductLockRow[] = await m.query(
       'SELECT product_id, category_id, created_by FROM products WHERE product_id = $1 FOR UPDATE',
       [productId],
     );
@@ -539,9 +508,9 @@ export class ProductDetailsService {
     for (const id of detailIds) {
       try {
         await this.platformLinks.syncVariant(id);
-      } catch (e: any) {
+      } catch (e: unknown) {
         this.logger.warn(
-          `Đồng bộ item Platform cho product detail ${id} thất bại: ${e?.message ?? e}`,
+          `Đồng bộ item Platform cho product detail ${id} thất bại: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
     }
@@ -549,10 +518,13 @@ export class ProductDetailsService {
 
   // ================================================================ read
   /** Chuẩn hoá giá trị EAV của một detail để trả cho client. */
-  formatAttributes(defs: AttrDef[], values: ProductDetailAttributeValue[] = []) {
+  formatAttributes(
+    defs: AttrDef[],
+    values: ProductDetailAttributeValue[] = [],
+  ): FormattedAttribute[] {
     const byAttr = new Map<number, ProductDetailAttributeValue[]>();
     for (const v of values) byAttr.set(v.attributeId, [...(byAttr.get(v.attributeId) ?? []), v]);
-    const out: Record<string, unknown>[] = [];
+    const out: FormattedAttribute[] = [];
     for (const [attributeId, vals] of byAttr) {
       const def = defs.find((d) => d.attributeId === attributeId);
       const attr = vals[0].attribute;
@@ -568,9 +540,8 @@ export class ProductDetailsService {
         name: def?.name ?? attr?.name,
         dataType,
         unit: def?.unit ?? attr?.unit ?? null,
-        group: def?.groupName ?? null,
-        isVariantAxis: def?.isVariantAxis ?? false,
-        sortOrder: def?.sortOrder ?? 999,
+        /** true = nhóm option tách SKU (kiểu SELECT). Giữ tên cũ cho FE. */
+        isVariantAxis: dataType === 'SELECT',
       };
       if (dataType === 'MULTI_SELECT') {
         const opts = vals.map(optionsOf).filter(Boolean) as {
@@ -607,13 +578,16 @@ export class ProductDetailsService {
         out.push({ ...base, value, label: value == null ? null : String(value) });
       }
     }
-    return out.sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+    return out.sort((a, b) => Number(a.attributeId) - Number(b.attributeId));
   }
 
-  /** Các trục biến thể của sản phẩm kèm option đang được dùng (để FE dựng bộ chọn Màu/Size). */
-  axesOf(defs: AttrDef[], details: { attributeValues?: ProductDetailAttributeValue[] }[]) {
+  /** Các nhóm option sản phẩm đang dùng kèm option đã chọn (để FE dựng bộ chọn Màu/Size). */
+  axesOf(
+    defs: AttrDef[],
+    details: { attributeValues?: ProductDetailAttributeValue[] }[],
+  ): ProductAxis[] {
     return defs
-      .filter((d) => d.isVariantAxis)
+      .filter(isOptionAttr)
       .map((d) => {
         const used = new Set(
           details.flatMap((x) =>
@@ -630,29 +604,30 @@ export class ProductDetailsService {
             .filter((o) => used.has(o.optionId))
             .map(({ optionId, value, label }) => ({ optionId, value, label })),
         };
-      });
+      })
+      .filter((axis) => axis.options.length);
   }
 
   /** Gắn `attributes` (từng detail) và `axes` (sản phẩm) vào entity Product đã load variants.attributeValues. */
   async decorateProduct<T extends Product>(
     product: T,
     opts: { includeDeleted?: boolean } = {},
-  ): Promise<T> {
-    const defs = await this.loadDefs(this.ds.manager, product.categoryId);
+  ): Promise<T & { axes: ProductAxis[] }> {
+    const defs = await this.loadDefs(this.ds.manager);
     const list = (product.variants ?? []).filter((v) => opts.includeDeleted || !v.deletedAt);
     for (const v of list)
-      (v as any).attributes = this.formatAttributes(defs, v.attributeValues ?? []);
-    (product as any).variants = list;
-    (product as any).axes = this.axesOf(defs, list);
-    return product;
+      Object.assign(v, { attributes: this.formatAttributes(defs, v.attributeValues ?? []) });
+    product.variants = list;
+    return Object.assign(product, { axes: this.axesOf(defs, list) });
   }
 
   async listForProduct(productId: number, opts: { includeDeleted?: boolean; ids?: number[] }) {
-    const [p] = await this.ds.query('SELECT category_id FROM products WHERE product_id = $1', [
-      productId,
-    ]);
+    const [p]: { category_id: number | null }[] = await this.ds.query(
+      'SELECT category_id FROM products WHERE product_id = $1',
+      [productId],
+    );
     if (!p) throw new NotFoundException('Không tìm thấy sản phẩm');
-    const defs = await this.loadDefs(this.ds.manager, p.category_id);
+    const defs = await this.loadDefs(this.ds.manager);
     const list = await this.details.find({
       where: {
         productId,
@@ -693,14 +668,11 @@ export class ProductDetailsService {
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
-    const [p] = await this.ds.query('SELECT category_id FROM products WHERE product_id = $1', [
-      productId,
-    ]);
-    const defs = await this.loadDefs(this.ds.manager, p?.category_id);
-    const prices =
-      q.withPrice === 'true'
-        ? await this.currentPrices(entities.map((e) => e.productDetailId))
-        : new Map();
+    const defs = await this.loadDefs(this.ds.manager);
+    // currentPrices([]) trả Map rỗng, không truy vấn.
+    const prices = await this.currentPrices(
+      q.withPrice === 'true' ? entities.map((e) => e.productDetailId) : [],
+    );
     const items = entities.map((v) => {
       const cur = prices.get(v.productDetailId);
       return {
@@ -728,10 +700,7 @@ export class ProductDetailsService {
       },
     });
     if (!d) throw new NotFoundException('Không tìm thấy sản phẩm chi tiết');
-    const [p] = await this.ds.query('SELECT category_id FROM products WHERE product_id = $1', [
-      productId,
-    ]);
-    const defs = await this.loadDefs(this.ds.manager, p?.category_id);
+    const defs = await this.loadDefs(this.ds.manager);
     const cur = (await this.currentPrices([detailId])).get(detailId);
     return {
       ...d,
@@ -757,7 +726,7 @@ export class ProductDetailsService {
   async currentPrices(ids: number[]) {
     const map = new Map<number, { price: number; price_type: string; currency_code: string }>();
     if (!ids.length) return map;
-    const rows = await this.ds.query(
+    const rows: CurrentPriceRow[] = await this.ds.query(
       `SELECT DISTINCT ON (p.product_detail_id) p.product_detail_id, p.price, p.price_type, p.currency_code
          FROM product_detail_prices p
         WHERE p.product_detail_id = ANY($1)

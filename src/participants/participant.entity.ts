@@ -24,18 +24,19 @@ export class Participant extends AuditEntity {
   @Column({ name: 'is_winner', default: false })
   isWinner: boolean;
 
-  @Column({ length: 200, nullable: true })
-  position: string;
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  position: string | null;
 
   @Column({
     name: 'guest_type',
+    type: 'varchar',
     nullable: true,
   })
-  guestType: string;
+  guestType: string | null;
 
   @Column({ nullable: true })
   avatar: string;
 
-  @Column({ length: 100, nullable: true })
-  department: string;
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  department: string | null;
 }

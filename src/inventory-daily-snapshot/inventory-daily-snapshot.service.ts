@@ -26,7 +26,7 @@ export class InventoryDailySnapshotService {
 
     let snapshot = await manager.findOne(InventoryDailySnapshot, {
       where: {
-        snapshotDate: today as any,
+        snapshotDate: today,
         variantId: data.variantId,
         warehouseId: data.warehouseId,
       },
@@ -44,7 +44,7 @@ export class InventoryDailySnapshotService {
       );
       if (!snapshot) {
         snapshot = manager.create(InventoryDailySnapshot, {
-          snapshotDate: today as any,
+          snapshotDate: today,
           variantId: data.variantId,
           warehouseId: data.warehouseId,
           openingStock: data.stockBefore ?? 0,
@@ -77,7 +77,7 @@ export class InventoryDailySnapshotService {
 
   async findByDate(date: string) {
     return this.snapshotRepo.find({
-      where: { snapshotDate: date as any },
+      where: { snapshotDate: date },
       relations: { warehouse: true, variant: true },
     });
   }

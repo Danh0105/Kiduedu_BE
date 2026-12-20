@@ -1,6 +1,5 @@
 // src/roles/dto/update-role.dto.ts
-export class UpdateRoleDto {
-  name?: string;
-  description?: string;
-  permissionIds?: number[];
-}
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateRoleDto } from './create-role.dto';
+
+export class UpdateRoleDto extends PartialType(CreateRoleDto) {}

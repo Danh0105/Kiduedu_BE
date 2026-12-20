@@ -1,6 +1,5 @@
 import type { Relation } from 'typeorm';
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
-import { CategoryAttribute } from './category-attribute.entity';
 import { AttributeOption } from './attribute-option.entity';
 import { AuditEntity } from 'src/common/entities/base.entity';
 
@@ -42,7 +41,4 @@ export class Attribute extends AuditEntity {
 
   @OneToMany(() => AttributeOption, (o) => o.attribute)
   options?: Relation<AttributeOption[]>;
-
-  @OneToMany(() => CategoryAttribute, (ca) => ca.attribute)
-  categoryAttributes?: Relation<CategoryAttribute[]>;
 }

@@ -1,6 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from './roles.decorator';
+import type { MaybeAuthRequest } from '../common/auth/auth-request';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -16,11 +17,11 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
-    const user = request.user;
+    const request = context.switchToHttp().getRequest<MaybeAuthRequest>();
+    const role = request.user?.role;
 
-    if (!user || !user.role) return false;
+    if (!role || typeof role !== 'object' || !role.name) return false;
 
-    return requiredRoles.includes(user.role.name);
+    return requiredRoles.includes(role.name);
   }
 }

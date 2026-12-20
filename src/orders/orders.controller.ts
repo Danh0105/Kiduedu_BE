@@ -32,6 +32,8 @@ import { withOrderAlias } from './order-response';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import type { Request } from 'express';
 import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
+import { OrderRangeQueryDto } from './dto/order-range-query.dto';
+import { ConfirmOrderDto } from './dto/confirm-order.dto';
 
 import { TcnVendingService } from '../tcn-vending/tcn-vending.service';
 
@@ -48,11 +50,11 @@ export class OrdersController {
   }
 
   @Get('revenue')
-  getRevenue(@Query('from') from: string, @Query('to') to: string) {
+  getRevenue(@Query() { from, to }: OrderRangeQueryDto) {
     return this.ordersService.revenueByDate(from, to);
   }
   @Get('price-chart')
-  async getPriceChart(@Query('from') from: string, @Query('to') to: string) {
+  async getPriceChart(@Query() { from, to }: OrderRangeQueryDto) {
     const data = await this.ordersService.priceChart(from, to);
 
     return {
@@ -61,7 +63,7 @@ export class OrdersController {
     };
   }
   @Get('profit-by-product')
-  getProfitByProduct(@Query('from') from: string, @Query('to') to: string) {
+  getProfitByProduct(@Query() { from, to }: OrderRangeQueryDto) {
     return this.ordersService.profitByProduct(from, to);
   }
   @Get('status')
@@ -173,13 +175,13 @@ export class OrdersController {
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('order.update')
   @Post('confirm/:id')
-  async confirmOrder(@Param('id') id: number, @Body('items') items: any[]) {
-    return this.ordersService.confirmOrder(Number(id), items);
+  async confirmOrder(@Param('id', ParseIntPipe) id: number, @Body() body: ConfirmOrderDto) {
+    return this.ordersService.confirmOrder(id, body.items);
   }
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('order.update')
   @Get('batches/:variantId')
-  getBatches(@Param('variantId') variantId: number) {
-    return this.ordersService.getAvailableBatches(Number(variantId));
+  getBatches(@Param('variantId', ParseIntPipe) variantId: number) {
+    return this.ordersService.getAvailableBatches(variantId);
   }
 }

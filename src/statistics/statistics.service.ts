@@ -6,6 +6,30 @@ import { OrderItem } from '../orders/entities/order-item.entity';
 import { User } from '../users/entities/user.entity';
 import { Product } from '../products/entities/product.entity';
 
+/** Dòng SQL thô (pg trả SUM/COUNT dạng chuỗi). */
+export interface RevenueByMonthRow {
+  month: Date;
+  revenue: string | null;
+}
+
+export interface TopProductRow {
+  product_id: number;
+  product_name: string;
+  total_sold: string;
+}
+
+export interface TopCustomerRow {
+  customer_id: number;
+  user_id: number | null;
+  username: string | null;
+  total_spent: string;
+}
+
+export interface OrderStatusCountRow {
+  status: string;
+  total: string;
+}
+
 @Injectable()
 export class StatisticsService {
   constructor(
@@ -16,8 +40,8 @@ export class StatisticsService {
   ) {}
 
   /** Doanh thu theo tháng */
-  async revenueByMonth(year: number) {
-    return this.ordersRepo.query(
+  async revenueByMonth(year: number): Promise<RevenueByMonthRow[]> {
+    return this.ordersRepo.query<RevenueByMonthRow[]>(
       `
       SELECT DATE_TRUNC('month', order_date) AS month,
              SUM(total_amount) AS revenue
@@ -31,8 +55,8 @@ export class StatisticsService {
   }
 
   /** Top sản phẩm bán chạy */
-  async topProducts(limit = 5) {
-    return this.orderItemsRepo.query(
+  async topProducts(limit = 5): Promise<TopProductRow[]> {
+    return this.orderItemsRepo.query<TopProductRow[]>(
       `
       SELECT p.product_id, p.product_name, SUM(oi.quantity) AS total_sold
       FROM order_items oi
@@ -47,8 +71,8 @@ export class StatisticsService {
   }
 
   /** Top khách hàng chi tiêu nhiều */
-  async topCustomers(limit = 5) {
-    return this.ordersRepo.query(
+  async topCustomers(limit = 5): Promise<TopCustomerRow[]> {
+    return this.ordersRepo.query<TopCustomerRow[]>(
       `
       SELECT c.id AS customer_id, c.user_id, c.full_name AS username, SUM(o.total_amount) AS total_spent
       FROM orders o
@@ -63,8 +87,8 @@ export class StatisticsService {
   }
 
   /** Thống kê số đơn theo trạng thái */
-  async orderStatusCount() {
-    return this.ordersRepo.query(
+  async orderStatusCount(): Promise<OrderStatusCountRow[]> {
+    return this.ordersRepo.query<OrderStatusCountRow[]>(
       `
       SELECT status, COUNT(*) AS total
       FROM orders

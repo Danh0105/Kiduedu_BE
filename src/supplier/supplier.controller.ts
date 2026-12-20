@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthUser } from 'src/common/auth/ownership';
+import type { AuthRequest } from 'src/common/auth/auth-request';
+import { ListSuppliersQueryDto } from './dto/list-suppliers-query.dto';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 import { SupplierService } from './supplier.service';
@@ -33,23 +35,19 @@ export class SupplierController {
   constructor(private readonly supplierService: SupplierService) {}
 
   @Post()
-  create(@Body() dto: CreateSupplierDto, @Req() req: { user?: AuthUser }) {
+  create(@Body() dto: CreateSupplierDto, @Req() req: AuthRequest) {
     requireAny(req.user, ['supplier.create', 'inventory.create']);
     return this.supplierService.create(dto, req.user);
   }
 
   @Get()
-  findAll(
-    @Query()
-    query: { keyword?: string; q?: string; page?: string; limit?: string; createdBy?: string },
-    @Req() req: { user?: AuthUser },
-  ) {
+  findAll(@Query() query: ListSuppliersQueryDto, @Req() req: AuthRequest) {
     requireAny(req.user, ['supplier.read', 'inventory.read']);
     return this.supplierService.findAll(
       {
         keyword: query.keyword ?? query.q,
-        page: Number(query.page) || 1,
-        limit: Number(query.limit) || undefined,
+        page: query.page ?? 1,
+        limit: query.limit,
         createdBy: query.createdBy,
       },
       req.user,
@@ -57,7 +55,7 @@ export class SupplierController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user?: AuthUser }) {
+  findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) {
     requireAny(req.user, ['supplier.read', 'inventory.read']);
     return this.supplierService.findOne(id, req.user);
   }
@@ -66,14 +64,14 @@ export class SupplierController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateSupplierDto,
-    @Req() req: { user?: AuthUser },
+    @Req() req: AuthRequest,
   ) {
     requireAny(req.user, ['supplier.update', 'inventory.create']);
     return this.supplierService.update(id, dto, req.user);
   }
 
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user?: AuthUser }) {
+  remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) {
     requireAny(req.user, ['supplier.delete']);
     return this.supplierService.remove(id, req.user);
   }

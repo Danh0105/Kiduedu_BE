@@ -177,12 +177,12 @@ async function main() {
     // and Cancelled returns the stock (CUSTOMER_RETURN).
     let marked = 0;
     for (const { order_id } of confirmed) {
-      const [has] = await ds.query(
+      const [has]: unknown[] = await ds.query(
         'SELECT 1 FROM inventory_platform_order_allocations WHERE order_id = $1 LIMIT 1',
         [order_id],
       );
       if (has) continue;
-      const [receipt] = await ds.query(
+      const [receipt]: { warehouse_id: number | null }[] = await ds.query(
         `SELECT warehouse_id FROM inventory_receipts WHERE type = 'export' AND reference_no = $1 ORDER BY receipt_id DESC LIMIT 1`,
         [`ORDER-${order_id}`],
       );
@@ -209,7 +209,7 @@ async function main() {
           ? (legacyBatchToPlatform.get(Number(it.batch_id)) ?? null)
           : null;
         if (!platformBatchId && it.batch_id) {
-          const [link] = await ds.query(
+          const [link]: { platform_id: string }[] = await ds.query(
             `SELECT platform_id FROM inventory_platform_links WHERE kind = 'batch' AND meta->>'legacyBatchId' = $1 LIMIT 1`,
             [String(it.batch_id)],
           );
@@ -238,8 +238,8 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch((e) => {
-    log.error(e?.stack ?? e);
+  main().catch((e: unknown) => {
+    log.error((e as Error | undefined)?.stack ?? e);
     process.exit(1);
   });
 }

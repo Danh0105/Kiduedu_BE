@@ -3,6 +3,12 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import nodemailer, { SentMessageInfo, Transporter } from 'nodemailer';
 import { SettingsService } from '../settings/services/setting-email.service';
+import type {
+  EmailJobData,
+  OrderSuccessNotifyJobData,
+  VerifyEmailJobData,
+  YepInvitationJobData,
+} from './email.jobs';
 
 @Processor('emailQueue')
 export class EmailQueueProcessor extends WorkerHost {
@@ -14,18 +20,20 @@ export class EmailQueueProcessor extends WorkerHost {
 
   /* =================== QUEUE PROCESS =================== */
 
-  async process(job: Job<any>) {
+  async process(job: Job<EmailJobData>) {
     console.log('WORKER RECEIVED JOB →', job.name, job.data);
 
     switch (job.name) {
-      case 'sendVerifyEmail':
-        return this.sendVerifyEmail(job.data.email, job.data.token);
+      case 'sendVerifyEmail': {
+        const data = job.data as VerifyEmailJobData;
+        return this.sendVerifyEmail(data.email, data.token);
+      }
 
       case 'sendOrderSuccessNotify':
-        return this.sendOrderSuccessNotify(job.data);
+        return this.sendOrderSuccessNotify(job.data as OrderSuccessNotifyJobData);
 
       case 'sendYepInvitation':
-        return this.sendYepInvitation(job.data);
+        return this.sendYepInvitation(job.data as YepInvitationJobData);
     }
   }
 
@@ -150,7 +158,9 @@ export class EmailQueueProcessor extends WorkerHost {
                SEND ADMIN ORDER NOTIFICATION
   ======================================================== */
 
-  private async sendOrderSuccessNotify(data: any): Promise<SentMessageInfo | void> {
+  private async sendOrderSuccessNotify(
+    data: OrderSuccessNotifyJobData,
+  ): Promise<SentMessageInfo | void> {
     const MAIL_USER = await this.settingsService.get('MAIL_USER');
     const MAIL_PASS = await this.settingsService.get('MAIL_PASS');
 
@@ -261,7 +271,7 @@ export class EmailQueueProcessor extends WorkerHost {
     console.log('📨 Order notify email sent →', result.accepted);
     return result;
   }
-  private async sendYepInvitation(data: { email: string; fullName: string; qrCode: string }) {
+  private async sendYepInvitation(data: YepInvitationJobData) {
     const MAIL_USER = await this.settingsService.get('MAIL_USER_SENT');
     const MAIL_PASS = await this.settingsService.get('MAIL_PASS_SENT');
 

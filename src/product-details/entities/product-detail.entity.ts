@@ -61,7 +61,7 @@ export class ProductDetail extends AuditEntity {
 
   /** Thông số mô tả dạng JSON cũ (giữ cho FE cũ); thuộc tính chuẩn nằm ở EAV attributeValues. */
   @Column({ name: 'specs', type: 'jsonb', nullable: false, default: () => `'{}'::jsonb` })
-  specs: Record<string, any>;
+  specs: Record<string, unknown> | unknown[];
 
   // ---------------- cài đặt kho (đồng bộ sang item Inventory Platform) ----------------
   @Column({ name: 'unit_id', type: 'int', nullable: true })

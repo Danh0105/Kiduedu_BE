@@ -5,6 +5,17 @@ import type { User } from '../users/entities/user.entity';
 import * as bcrypt from 'bcryptjs';
 import { PhoneAuthRateLimiter } from './phone-auth-rate-limiter';
 import { maskName } from 'src/common/mask-name';
+import type { CheckoutDto } from 'src/orders/dto/checkout.dto';
+import type { Role } from 'src/role/entities/role.entity';
+import type { RegisterDto } from './register.dto';
+
+/** User đã xác thực (không có password_hash) dùng để ký JWT. */
+export interface TokenSubject {
+  user_id: number;
+  email: string;
+  role: Pick<Role, 'id' | 'name'> & { permissions?: { code: string }[] };
+  warehouseId?: number | null;
+}
 
 @Injectable()
 export class AuthService {
@@ -63,7 +74,7 @@ export class AuthService {
     return this.login(user);
   }
 
-  async login(user: any) {
+  async login(user: TokenSubject) {
     const permissions =
       user.role && user.role.permissions ? user.role.permissions.map((p) => p.code) : [];
     const payload = {
@@ -82,7 +93,8 @@ export class AuthService {
     };
   }
 
-  async register(data: any) {
-    return this.usersService.createUser(data);
+  async register(data: RegisterDto) {
+    // Giữ hành vi cũ: endpoint legacy chuyển thẳng body sang luồng checkout.
+    return this.usersService.createUser(data as unknown as CheckoutDto);
   }
 }

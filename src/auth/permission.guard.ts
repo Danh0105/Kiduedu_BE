@@ -1,6 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY } from './permissions.decorator';
+import type { MaybeAuthRequest } from '../common/auth/auth-request';
 
 @Injectable()
 export class PermissionGuard implements CanActivate {
@@ -17,14 +18,14 @@ export class PermissionGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
-    const user = request.user;
+    const request = context.switchToHttp().getRequest<MaybeAuthRequest>();
+    const permissions = request.user?.permissions;
 
-    if (!user || !Array.isArray(user.permissions)) {
+    if (!Array.isArray(permissions)) {
       throw new ForbiddenException('Không có quyền truy cập');
     }
 
-    const hasPermission = requiredPermissions.every((p) => user.permissions.includes(p));
+    const hasPermission = requiredPermissions.every((p) => permissions.includes(p));
 
     if (!hasPermission) {
       throw new ForbiddenException('Thiếu quyền thao tác');

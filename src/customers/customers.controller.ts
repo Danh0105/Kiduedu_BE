@@ -17,8 +17,8 @@ import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { Public } from 'src/auth/public.decorator';
 import { PhoneAuthRateLimiter } from 'src/auth/phone-auth-rate-limiter';
-import { CustomerLookupDto } from './customer-lookup.dto';
-import { CustomersQueryDto } from './customers-query.dto';
+import { CustomerLookupDto } from './dto/customer-lookup.dto';
+import { CustomersQueryDto } from './dto/customers-query.dto';
 import { CustomersService } from './customers.service';
 
 @UseGuards(JwtAuthGuard, PermissionGuard)

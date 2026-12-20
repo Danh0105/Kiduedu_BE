@@ -21,16 +21,18 @@ describe('ProductService image updates (bảng images dùng chung)', () => {
       findOne: jest.fn(async (entity: unknown) => (entity === Product ? product : null)),
       find: jest.fn(async () => currentImages),
       merge: jest.fn((_entity, target, fields) => Object.assign(target, fields)),
-      save: jest.fn(async (entity: any) => {
-        if ('url' in entity) saved.push(entity);
+      save: jest.fn(async (entity: object) => {
+        if ('url' in entity) saved.push(entity as Image);
         return entity;
       }),
       update: jest.fn(async () => undefined),
       create: jest.fn((_entity, fields) => fields),
-      query: jest.fn(async () => [{ created_by: 7 }]),
+      query: jest.fn<(sql?: unknown) => Promise<{ created_by: number }[]>>(async () => [
+        { created_by: 7 },
+      ]),
     };
     const dataSource = {
-      transaction: jest.fn(async (callback: any) => callback(manager)),
+      transaction: jest.fn(async (callback: (m: typeof manager) => unknown) => callback(manager)),
       manager,
     };
     const uploadService = { uploadFile: jest.fn(async () => '/uploads/new-image.png') };
@@ -142,9 +144,9 @@ describe('ProductService image updates (bảng images dùng chung)', () => {
       );
     });
 
-    it('sửa: gửi categoryId rỗng → 400', async () => {
+    it('sửa: gửi categoryId rỗng (DTO chuyển thành null) → 400', async () => {
       const { service } = buildService([]);
-      await expect(service.update(10, { categoryId: '' }, [], req)).rejects.toThrow(
+      await expect(service.update(10, { categoryId: null }, [], req)).rejects.toThrow(
         'Sản phẩm phải thuộc một danh mục',
       );
     });

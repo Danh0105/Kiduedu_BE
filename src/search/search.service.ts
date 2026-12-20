@@ -2,6 +2,23 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
+/** Một dòng kết quả tìm kiếm (baseProductSelect; rank khi tìm toàn văn). */
+export interface SearchProductRow {
+  productId: number;
+  productName: string;
+  basePrice: string | null;
+  promoPrice: string | null;
+  shortDescription: string | null;
+  imageUrl: string | null;
+  categoryId: number | null;
+  categoryName: string | null;
+  createdAt: Date;
+  rank?: number;
+}
+interface CountRow {
+  count: number;
+}
+
 @Injectable()
 export class SearchService {
   constructor(private readonly ds: DataSource) {}
@@ -13,7 +30,7 @@ export class SearchService {
   // ============================================================
   private async ensureSearchVecExists(): Promise<boolean> {
     if (this.searchVecExists === undefined) {
-      const r = await this.ds.query(`
+      const r: { ok: boolean }[] = await this.ds.query(`
         SELECT EXISTS(
           SELECT 1
           FROM information_schema.columns
@@ -153,9 +170,9 @@ export class SearchService {
         LIMIT $2 OFFSET $3;
       `;
 
-      const items = await this.ds.query(sql, [categoryId, limit, offset]);
+      const items: SearchProductRow[] = await this.ds.query(sql, [categoryId, limit, offset]);
 
-      const totalRes = await this.ds.query(
+      const totalRes: CountRow[] = await this.ds.query(
         `
           ${this.categoryTree()}
           SELECT COUNT(*)::int AS count
@@ -203,7 +220,7 @@ export class SearchService {
     // ============================================================
     // SEARCH ITEMS
     // ============================================================
-    const items = await this.ds.query(
+    const items: SearchProductRow[] = await this.ds.query(
       `
       ${withCatTree}
       SELECT
@@ -227,7 +244,7 @@ export class SearchService {
     // ============================================================
     const countParams = categoryId != null ? [term, categoryId] : [term];
 
-    const totalRes = await this.ds.query(
+    const totalRes: CountRow[] = await this.ds.query(
       `
       WITH q AS (
         SELECT public.unaccent_imm($1) AS uq,

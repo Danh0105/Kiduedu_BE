@@ -17,6 +17,17 @@ export interface CartLine {
   quantity: number;
 }
 
+interface CartRow {
+  cart_item_id: number;
+  quantity: number;
+  product_detail_id: number;
+  variant_name: string;
+  product_id: number;
+  product_name: string;
+  image: string | null;
+  price: string | null;
+}
+
 /** Giỏ hàng theo SKU: mọi thao tác dùng product_detail_id. */
 @Injectable()
 export class CartService {
@@ -39,7 +50,7 @@ export class CartService {
   private async assertSku(productDetailId: number) {
     if (!Number.isInteger(productDetailId) || productDetailId < 1)
       throw new BadRequestException('Thiếu SKU (productDetailId / variantId)');
-    const [row] = await this.ds.query(
+    const [row]: unknown[] = await this.ds.query(
       'SELECT 1 FROM product_details WHERE product_detail_id = $1 AND deleted_at IS NULL',
       [productDetailId],
     );
@@ -49,7 +60,7 @@ export class CartService {
 
   async getCartByUser(userId: number) {
     const cart = await this.cartOf(userId);
-    const rows: any[] = await this.ds.query(
+    const rows: CartRow[] = await this.ds.query(
       `SELECT ci.cart_item_id, ci.quantity, d.product_detail_id, d.name AS variant_name,
               p.product_id, p.product_name, p.image,
               (SELECT pr.price FROM product_detail_prices pr

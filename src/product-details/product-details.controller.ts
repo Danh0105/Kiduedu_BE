@@ -16,9 +16,9 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { ListVariantsQuery } from 'src/product-variant/dto/list-variant-query.dto';
+import type { AuthRequest } from 'src/common/auth/auth-request';
 import { ProductDetailsService } from './product-details.service';
-import type { DetailInput } from './product-details.service';
-import type { AttrInput } from './product-detail-eav';
+import { CommonAttributesDto, DetailInputDto, GenerateDetailsDto } from './dto/detail-input.dto';
 
 /**
  * Product detail (SKU) của một sản phẩm. Route cũ /variants giữ cho FE hiện tại; /details là tên mới.
@@ -57,8 +57,8 @@ export class ProductDetailsController {
   @Permissions('product.update')
   create(
     @Param('productId', ParseIntPipe) productId: number,
-    @Body() body: DetailInput,
-    @Req() req: any,
+    @Body() body: DetailInputDto,
+    @Req() req: AuthRequest,
   ) {
     return this.service.createOne(productId, body, req.user);
   }
@@ -69,10 +69,10 @@ export class ProductDetailsController {
   @Permissions('product.update')
   generate(
     @Param('productId', ParseIntPipe) productId: number,
-    @Body('axes') axes: Record<string, (number | string)[]>,
-    @Req() req: any,
+    @Body() body: GenerateDetailsDto,
+    @Req() req: AuthRequest,
   ) {
-    return this.service.generate(productId, axes, req.user);
+    return this.service.generate(productId, body.axes, req.user);
   }
 
   /** Áp dụng thuộc tính không phải trục cho mọi SKU: body { attributes: [{ code, value }] }. */
@@ -81,10 +81,10 @@ export class ProductDetailsController {
   @Permissions('product.update')
   applyCommon(
     @Param('productId', ParseIntPipe) productId: number,
-    @Body('attributes') attributes: AttrInput[],
-    @Req() req: any,
+    @Body() body: CommonAttributesDto,
+    @Req() req: AuthRequest,
   ) {
-    return this.service.applyCommonAttributes(productId, attributes, req.user);
+    return this.service.applyCommonAttributes(productId, body.attributes ?? [], req.user);
   }
 
   @Patch(':detailId')
@@ -93,8 +93,8 @@ export class ProductDetailsController {
   update(
     @Param('productId', ParseIntPipe) productId: number,
     @Param('detailId', ParseIntPipe) detailId: number,
-    @Body() body: DetailInput,
-    @Req() req: any,
+    @Body() body: DetailInputDto,
+    @Req() req: AuthRequest,
   ) {
     return this.service.updateOne(productId, detailId, body, req.user);
   }
@@ -105,7 +105,7 @@ export class ProductDetailsController {
   remove(
     @Param('productId', ParseIntPipe) productId: number,
     @Param('detailId', ParseIntPipe) detailId: number,
-    @Req() req: any,
+    @Req() req: AuthRequest,
   ) {
     return this.service.remove(productId, detailId, req.user);
   }

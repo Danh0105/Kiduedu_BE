@@ -47,20 +47,20 @@ export class InventoryPlatformClient {
     this.token = null;
   }
 
-  get<T = any>(path: string, query?: Record<string, unknown>): Promise<T> {
+  get<T = unknown>(path: string, query?: Record<string, unknown>): Promise<T> {
     return this.request<T>('GET', path, undefined, { attempts: 3, query });
   }
 
-  post<T = any>(path: string, body: unknown, opts: PlatformRequestOptions = {}): Promise<T> {
+  post<T = unknown>(path: string, body: unknown, opts: PlatformRequestOptions = {}): Promise<T> {
     return this.request<T>('POST', path, body, opts);
   }
 
-  patch<T = any>(path: string, body: unknown, opts: PlatformRequestOptions = {}): Promise<T> {
+  patch<T = unknown>(path: string, body: unknown, opts: PlatformRequestOptions = {}): Promise<T> {
     return this.request<T>('PATCH', path, body, opts);
   }
 
   /** Fetch all pages of a cursor-paginated list (stops at maxItems). */
-  async list<T = any>(
+  async list<T = unknown>(
     path: string,
     query: Record<string, unknown> = {},
     maxItems = 5000,
@@ -95,7 +95,7 @@ export class InventoryPlatformClient {
     let lastError: PlatformError | null = null;
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
-      let res: { status: number; data: any };
+      let res: { status: number; data: unknown };
       try {
         const token = await this.getToken();
         res = await this.http({
@@ -113,15 +113,16 @@ export class InventoryPlatformClient {
             ...(opts.actorId != null ? { 'X-Actor-Id': String(opts.actorId) } : {}),
           },
         });
-      } catch (e: any) {
+      } catch (e) {
         if (e instanceof PlatformError) {
           lastError = e;
         } else {
-          const timeout = e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT';
+          const code = errorCode(e);
+          const timeout = code === 'ECONNABORTED' || code === 'ETIMEDOUT';
           lastError = new PlatformError(
             0,
             timeout ? 'TIMEOUT' : 'NETWORK_ERROR',
-            `Inventory platform unreachable: ${e?.code ?? e?.message ?? e}`,
+            `Inventory platform unreachable: ${describeError(e)}`,
           );
         }
         if (!lastError.transient || attempt === attempts) throw lastError;
@@ -160,7 +161,7 @@ export class InventoryPlatformClient {
   }
 
   private async fetchToken(): Promise<string> {
-    let res: { status: number; data: any };
+    let res: { status: number; data: unknown };
     try {
       res = await this.http({
         method: 'POST',
@@ -175,24 +176,25 @@ export class InventoryPlatformClient {
           client_secret: this.cfg.clientSecret,
         }).toString(),
       });
-    } catch (e: any) {
+    } catch (e) {
       throw new PlatformError(
         0,
         'NETWORK_ERROR',
-        `Inventory platform token endpoint unreachable: ${e?.code ?? e?.message ?? e}`,
+        `Inventory platform token endpoint unreachable: ${describeError(e)}`,
       );
     }
-    if (res.status !== 200 || !res.data?.access_token) {
+    const data = res.data as { access_token?: string; expires_in?: number | string } | null;
+    if (res.status !== 200 || !data?.access_token) {
       throw new PlatformError(
         res.status,
         'UNAUTHENTICATED',
         'Inventory platform rejected the client credentials',
       );
     }
-    const ttlMs = Number(res.data.expires_in ?? 600) * 1000;
+    const ttlMs = Number(data.expires_in ?? 600) * 1000;
     // Refresh at the earlier of (expiry - 60s) or half the TTL for short tokens.
     const expiresAt = Date.now() + (ttlMs <= 120_000 ? ttlMs / 2 + 60_000 : ttlMs);
-    this.token = { value: res.data.access_token, expiresAt };
+    this.token = { value: data.access_token, expiresAt };
     return this.token.value;
   }
 
@@ -201,8 +203,18 @@ export class InventoryPlatformClient {
   }
 }
 
-export function toPlatformError(status: number, data: any): PlatformError {
-  const e = data?.error;
+/** Thân lỗi platform: { error: { code, message, details, requestId } }. */
+interface PlatformErrorEnvelope {
+  error?: {
+    code?: unknown;
+    message?: string;
+    details?: Record<string, unknown>;
+    requestId?: string;
+  } | null;
+}
+
+export function toPlatformError(status: number, data: unknown): PlatformError {
+  const e = (data as PlatformErrorEnvelope | null | undefined)?.error;
   if (e && typeof e.code === 'string') {
     return new PlatformError(status, e.code, e.message ?? e.code, e.details, e.requestId);
   }
@@ -211,6 +223,17 @@ export function toPlatformError(status: number, data: any): PlatformError {
     status >= 500 ? 'SERVICE_UNAVAILABLE' : 'UNKNOWN_ERROR',
     `Inventory platform HTTP ${status}`,
   );
+}
+
+/** Mã lỗi mạng (axios/Node: ECONNABORTED, ETIMEDOUT…) nếu có. */
+function errorCode(e: unknown): string | undefined {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+function describeError(e: unknown): string {
+  const message = (e as { message?: unknown } | null | undefined)?.message;
+  return errorCode(e) ?? (typeof message === 'string' ? message : String(e));
 }
 
 function clean(q: Record<string, unknown>) {

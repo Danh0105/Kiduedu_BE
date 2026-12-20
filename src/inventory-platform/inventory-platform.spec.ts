@@ -1,7 +1,9 @@
-import { InventoryPlatformClient } from './platform-client';
+import { HttpLike, InventoryPlatformClient } from './platform-client';
+import type { InventoryPlatformConfig } from './inventory-platform.config';
 import { PlatformError } from './platform-errors';
 import {
   buildHistory,
+  PlatformMovement,
   money,
   qty,
   toInt,
@@ -11,19 +13,24 @@ import {
 import { payloadHash } from './inventory-platform-ops.service';
 import { planOpening } from './cutover/cutover.plan';
 
-const cfg: any = {
+const cfg = {
   baseUrl: 'http://platform.test',
   tenantId: 't1',
   clientId: 'c',
   clientSecret: 's',
   timeoutMs: 1000,
   enabled: true,
-};
+} as unknown as InventoryPlatformConfig;
 
-function fakeTransport(responses: Array<{ status: number; data: any }>) {
-  const calls: any[] = [];
-  const http = async (c: any) => {
-    calls.push(c);
+interface Call {
+  url?: string;
+  headers: Record<string, string>;
+}
+
+function fakeTransport(responses: Array<{ status: number; data: unknown }>) {
+  const calls: Call[] = [];
+  const http: HttpLike = async (c) => {
+    calls.push(c as Call);
     if (String(c.url).includes('/oauth/token'))
       return { status: 200, data: { access_token: 'tok', expires_in: 600 } };
     const r = responses.shift();
@@ -42,9 +49,9 @@ describe('InventoryPlatformClient', () => {
       ok: true,
     });
     const call = t.calls.find((x) => x.url === '/v1/stock/imports');
-    expect(call.headers['Idempotency-Key']).toBe('k1');
-    expect(call.headers['X-Tenant-Id']).toBe('t1');
-    expect(call.headers.Authorization).toBe('Bearer tok');
+    expect(call?.headers['Idempotency-Key']).toBe('k1');
+    expect(call?.headers['X-Tenant-Id']).toBe('t1');
+    expect(call?.headers.Authorization).toBe('Bearer tok');
   });
 
   it('retries transient 503 with the same idempotency key', async () => {
@@ -70,7 +77,7 @@ describe('InventoryPlatformClient', () => {
       },
     ]);
     c.setTransport(t.http);
-    const err = await c.post('/v1/stock/exports', {}).catch((e) => e);
+    const err = (await c.post('/v1/stock/exports', {}).catch((e: unknown) => e)) as PlatformError;
     expect(err).toBeInstanceOf(PlatformError);
     expect(err.code).toBe('INSUFFICIENT_STOCK');
     expect(err.transient).toBe(false);
@@ -93,7 +100,7 @@ describe('PlatformError', () => {
   it('turns platform 5xx/network into 502 INVENTORY_PLATFORM_ERROR', () => {
     const e = new PlatformError(0, 'NETWORK_ERROR', 'down');
     expect(e.getStatus()).toBe(502);
-    expect((e.getResponse() as any).code).toBe('INVENTORY_PLATFORM_ERROR');
+    expect((e.getResponse() as { code?: string }).code).toBe('INVENTORY_PLATFORM_ERROR');
     expect(e.transient).toBe(true);
   });
 });
@@ -118,21 +125,21 @@ describe('mappers', () => {
           movementType: 'IN',
           documentType: 'RECEIPT',
           quantity: '10',
-        } as any,
+        } as PlatformMovement,
         {
           seq: '2',
           warehouseId: 'A',
           movementType: 'TRANSFER_OUT',
           documentType: 'TRANSFER',
           quantity: '-4',
-        } as any,
+        } as PlatformMovement,
         {
           seq: '3',
           warehouseId: 'B',
           movementType: 'TRANSFER_IN',
           documentType: 'TRANSFER',
           quantity: '4',
-        } as any,
+        } as PlatformMovement,
       ],
       (id) => (id === 'A' ? 1 : 2),
     );

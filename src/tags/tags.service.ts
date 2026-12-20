@@ -89,7 +89,7 @@ export class TagsService {
   }
 
   /** Tạo tag (tách theo dấu phẩy nếu nhập nhiều). Tên đã có → 409. */
-  async create(rawName: unknown, actor: number | null) {
+  async create(rawName: string, actor: number | null) {
     const names = splitTagName(String(rawName ?? ''));
     if (!names.length) throw new BadRequestException('Tên tag là bắt buộc');
     names.forEach(checkName);
@@ -113,7 +113,7 @@ export class TagsService {
   }
 
   /** Đổi tên / ẩn-hiện. Tên trùng tag khác → 409 (dùng gộp). */
-  async update(id: number, body: { name?: unknown; status?: unknown }, actor: number | null) {
+  async update(id: number, body: { name?: string; status?: number }, actor: number | null) {
     return this.ds.transaction(async (m) => {
       const tag = await this.get(m, id);
       const name = body.name === undefined ? tag.name : checkName(body.name);
@@ -188,7 +188,7 @@ export class TagsService {
    * Tách tag thành nhiều tag. names bỏ trống → tách tên hiện tại theo dấu phẩy / chấm phẩy / xuống dòng.
    * Tên đã có trong thư viện thì dùng lại.
    */
-  async split(id: number, rawNames: unknown, actor: number | null) {
+  async split(id: number, rawNames: string[] | string | undefined | null, actor: number | null) {
     return this.ds.transaction(async (m) => {
       const tag = await this.get(m, id);
       const names =

@@ -7,8 +7,9 @@ import { AuditEntity } from 'src/common/entities/base.entity';
 
 @Entity('inventory_daily_snapshot')
 export class InventoryDailySnapshot extends AuditEntity {
+  /** Cột date: driver pg trả về chuỗi 'YYYY-MM-DD'. */
   @PrimaryColumn({ name: 'snapshot_date', type: 'date' })
-  snapshotDate: Date;
+  snapshotDate: string;
 
   @PrimaryColumn({ name: 'warehouse_id' })
   warehouseId: number;

@@ -18,6 +18,7 @@ import type { CheckoutPrincipal } from 'src/auth/optional-jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { CustomerProductsService, clampLimit } from './customer-products.service';
+import { RecordViewDto, ViewedProductsQueryDto } from './dto/viewed-products.dto';
 
 type AuthedRequest = { user?: CheckoutPrincipal };
 
@@ -30,19 +31,19 @@ export class CustomerProductsController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @UseGuards(OptionalJwtAuthGuard)
-  record(@Body('productId') productId: unknown, @Req() req: AuthedRequest) {
+  record(@Body() body: RecordViewDto, @Req() req: AuthedRequest) {
     const userId = checkoutCustomerId(req.user);
     if (!userId) return { recorded: false };
-    return this.service.recordView(Number(userId), Number(productId));
+    return this.service.recordView(Number(userId), body.productId);
   }
 
   /** Sản phẩm tài khoản khách đang đăng nhập đã xem, mới nhất trước. */
   @Get('me')
   @UseGuards(JwtAuthGuard)
-  mine(@Query('limit') limit: unknown, @Req() req: AuthedRequest) {
+  mine(@Query() query: ViewedProductsQueryDto, @Req() req: AuthedRequest) {
     const userId = checkoutCustomerId(req.user);
     if (!userId) throw new ForbiddenException('Chỉ dành cho tài khoản khách hàng');
-    return this.service.listForUser(Number(userId), clampLimit(limit));
+    return this.service.listForUser(Number(userId), clampLimit(query.limit));
   }
 
   /** Admin xem lịch sử xem của một khách (kể cả sản phẩm đã ẩn). */
@@ -51,8 +52,8 @@ export class CustomerProductsController {
   @Permissions('user.read')
   ofCustomer(
     @Param('customerId', ParseIntPipe) customerId: number,
-    @Query('limit') limit: unknown,
+    @Query() query: ViewedProductsQueryDto,
   ) {
-    return this.service.list(customerId, clampLimit(limit, 50), false);
+    return this.service.list(customerId, clampLimit(query.limit, 50), false);
   }
 }

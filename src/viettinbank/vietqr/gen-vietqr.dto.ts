@@ -1,4 +1,18 @@
-import { IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+
+export class GenVietQrDataDto {
+  @IsString()
+  accountNumber: string;
+
+  @IsOptional()
+  @IsNumber()
+  amount?: number;
+
+  @IsOptional()
+  @IsString()
+  purposeOfTrans?: string;
+}
 
 export class GenVietQrDto {
   @IsOptional()
@@ -33,12 +47,9 @@ export class GenVietQrDto {
   @IsString()
   clientIP?: string;
 
-  @IsOptional()
-  data: {
-    accountNumber: string;
-    amount?: number;
-    purposeOfTrans?: string;
-  };
+  @ValidateNested()
+  @Type(() => GenVietQrDataDto)
+  data: GenVietQrDataDto;
 
   // 🔥 BẮT BUỘC PHẢI CÓ
   @IsOptional()

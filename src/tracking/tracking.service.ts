@@ -3,6 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PageView } from './entities/page-view.entity';
 
+export interface VisitorsPerDayRow {
+  date: string;
+  count: string;
+}
+
 @Injectable()
 export class TrackingService {
   constructor(
@@ -29,7 +34,7 @@ export class TrackingService {
       .where('p.createdAt >= :start', { start: thisWeekStart })
       .groupBy('date')
       .orderBy('date', 'ASC')
-      .getRawMany();
+      .getRawMany<VisitorsPerDayRow>();
 
     const lastWeek = await this.pageViewRepo
       .createQueryBuilder('p')
@@ -41,7 +46,7 @@ export class TrackingService {
       })
       .groupBy('date')
       .orderBy('date', 'ASC')
-      .getRawMany();
+      .getRawMany<VisitorsPerDayRow>();
 
     return { thisWeek, lastWeek };
   }

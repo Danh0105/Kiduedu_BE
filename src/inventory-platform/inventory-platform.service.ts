@@ -56,6 +56,25 @@ const supplierCode = (supplierId?: string | null) =>
  * Inventory Platform write/read paths used by the legacy services when INVENTORY_PROVIDER=platform.
  * Every write goes through InventoryPlatformOpsService (journal + idempotency + roll-forward).
  */
+interface OrderStatusRow {
+  id?: number;
+  status: string;
+}
+
+/** op.result of a rejected op (see InventoryPlatformOpsService.dispatch). */
+interface StoredOpError {
+  error?: { details?: { lines?: Record<string, unknown>[] } | null } | null;
+}
+
+/** Body of an HttpException (or anything carrying a `response` object), e.g. { code, message, lines }. */
+function httpErrorBody(
+  e: unknown,
+): { code?: unknown; message?: unknown; lines?: unknown } | undefined {
+  if (typeof e !== 'object' || e === null || !('response' in e)) return undefined;
+  const body = (e as { response?: unknown }).response;
+  return typeof body === 'object' && body !== null ? body : undefined;
+}
+
 @Injectable()
 export class InventoryPlatformService implements OnModuleInit {
   private readonly logger = new Logger(InventoryPlatformService.name);
@@ -122,11 +141,15 @@ export class InventoryPlatformService implements OnModuleInit {
     this.ops.register('transfer', {
       finalize: async (m, op, res) => {
         const transferId = Number(op.localRef);
-        await m.update(InventoryTransfer, { transferId }, {
-          status: 'RECEIVED',
-          receivedAt: new Date(res?.document?.postedAt ?? Date.now()),
-          receivedById: (op.context.actorId as number | null) ?? null,
-        } as Partial<InventoryTransfer>);
+        await m.update(
+          InventoryTransfer,
+          { transferId },
+          {
+            status: 'RECEIVED',
+            receivedAt: new Date(res?.document?.postedAt ?? Date.now()),
+            receivedById: (op.context.actorId as number | null) ?? null,
+          },
+        );
         return { transferId, documentNo: res?.document?.documentNo ?? null };
       },
       reject: async (m, op) => {
@@ -138,9 +161,10 @@ export class InventoryPlatformService implements OnModuleInit {
     this.ops.register('order_ship', {
       finalize: async (m, op, res) => {
         const orderId = Number(op.localRef);
-        const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
-          orderId,
-        ]);
+        const [order]: OrderStatusRow[] = await m.query(
+          'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+          [orderId],
+        );
         if (!order) throw new NotFoundException('Order not found');
         if (order.status === 'Confirmed') {
           await m.query(`UPDATE orders SET status = 'Shipping' WHERE id = $1`, [orderId]);
@@ -154,9 +178,10 @@ export class InventoryPlatformService implements OnModuleInit {
     this.ops.register('order_return', {
       finalize: async (m, op, res) => {
         const orderId = Number(op.localRef);
-        const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
-          orderId,
-        ]);
+        const [order]: OrderStatusRow[] = await m.query(
+          'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+          [orderId],
+        );
         if (order && order.status === 'Confirmed') {
           await m.query(`UPDATE orders SET status = 'Cancelled' WHERE id = $1`, [orderId]);
           await this.orderEvents.queueStatus(m, orderId);
@@ -260,7 +285,7 @@ export class InventoryPlatformService implements OnModuleInit {
     )
       throw new BadRequestException('Nhập hàng khách trả lại: hãy nhập mã đơn hàng tham chiếu.');
     const ref = await this.docNumbers.normalizeReference(dto.referenceType, dto.referenceNo);
-    const [supplier] = dto.supplierId
+    const [supplier]: { supplier_name: string | null }[] = dto.supplierId
       ? await this.dataSource.query('SELECT supplier_name FROM suppliers WHERE supplier_id = $1', [
           dto.supplierId,
         ])
@@ -474,16 +499,13 @@ export class InventoryPlatformService implements OnModuleInit {
     const replay = await this.replayIfExists(key, requestHash);
     if (replay) return this.loadTransfer(Number(replay.localRef));
     const ref = await this.docNumbers.normalizeReference(dto.referenceType, dto.referenceNo);
+    const warehouseRows: { warehouse_id: number; warehouse_name: string }[] =
+      await this.dataSource.query(
+        'SELECT warehouse_id, warehouse_name FROM warehouses WHERE warehouse_id = ANY($1)',
+        [[dto.fromWarehouse, dto.toWarehouse]],
+      );
     const names = new Map<number, string>(
-      (
-        await this.dataSource.query(
-          'SELECT warehouse_id, warehouse_name FROM warehouses WHERE warehouse_id = ANY($1)',
-          [[dto.fromWarehouse, dto.toWarehouse]],
-        )
-      ).map((w: { warehouse_id: number; warehouse_name: string }) => [
-        Number(w.warehouse_id),
-        w.warehouse_name,
-      ]),
+      warehouseRows.map((w) => [Number(w.warehouse_id), w.warehouse_name]),
     );
     const note =
       dto.note?.trim() ||
@@ -555,7 +577,7 @@ export class InventoryPlatformService implements OnModuleInit {
       .findOneBy({ transferCode });
     if (!transfer) throw new BadRequestException('Phiếu chuyển không tồn tại');
     if (transfer.status === 'RECEIVED') return this.loadTransfer(transfer.transferId);
-    const [op] = await this.dataSource.query(
+    const [op]: { id: string; lease_until: Date | string | null }[] = await this.dataSource.query(
       `SELECT id, lease_until FROM inventory_platform_ops WHERE kind = 'transfer' AND local_ref = $1 AND status = 'PENDING'`,
       [String(transfer.transferId)],
     );
@@ -587,10 +609,10 @@ export class InventoryPlatformService implements OnModuleInit {
     }>('/v1/stock/balances', { externalProductId: variantExternalId(variantId) });
     const rows = balances.filter((b) => b.batchId && Number(b.available) > 0);
     const costs = await this.links.batchCosts(rows.map((r) => r.batchId!));
+    const warehouses: { warehouse_id: number | string; warehouse_name: string }[] =
+      await this.dataSource.query('SELECT warehouse_id, warehouse_name FROM warehouses');
     const whNames = new Map<number, string>(
-      (await this.dataSource.query('SELECT warehouse_id, warehouse_name FROM warehouses')).map(
-        (w: any) => [Number(w.warehouse_id), w.warehouse_name],
-      ),
+      warehouses.map((w) => [Number(w.warehouse_id), w.warehouse_name]),
     );
     const out: Record<string, unknown>[] = [];
     for (const r of rows) {
@@ -685,9 +707,10 @@ export class InventoryPlatformService implements OnModuleInit {
     if (short.length) throw insufficientStock(short, 'Lô đã chọn không đủ tồn');
 
     return this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT id, status FROM orders WHERE id = $1 FOR UPDATE', [
-        orderId,
-      ]);
+      const [order]: OrderStatusRow[] = await m.query(
+        'SELECT id, status FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId],
+      );
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status !== 'Pending') throw new BadRequestException('Đơn đã xử lý');
       const lines: { variant_id: number; quantity: number }[] = await m.query(
@@ -831,9 +854,10 @@ export class InventoryPlatformService implements OnModuleInit {
       })),
     };
     const opId = await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
-        orderId,
-      ]);
+      const [order]: OrderStatusRow[] = await m.query(
+        'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId],
+      );
       if (!order) throw new NotFoundException('Order not found');
       if (order.status !== 'Confirmed')
         throw new BadRequestException(`Không thể chuyển đơn từ ${order.status} sang Shipping`);
@@ -890,9 +914,10 @@ export class InventoryPlatformService implements OnModuleInit {
       })),
     };
     const opId = await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
-        orderId,
-      ]);
+      const [order]: OrderStatusRow[] = await m.query(
+        'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId],
+      );
       if (!order || order.status !== 'Confirmed')
         throw new BadRequestException('Đơn không còn ở trạng thái Confirmed');
       const { state, op } = await this.ops.begin(m, {
@@ -916,9 +941,10 @@ export class InventoryPlatformService implements OnModuleInit {
 
   private async plainStatus(orderId: number, from: string, to: string) {
     await this.dataSource.transaction(async (m) => {
-      const [order] = await m.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [
-        orderId,
-      ]);
+      const [order]: OrderStatusRow[] = await m.query(
+        'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId],
+      );
       if (!order || order.status !== from)
         throw new BadRequestException(`Không thể chuyển đơn từ ${order?.status} sang ${to}`);
       await m.query('UPDATE orders SET status = $1 WHERE id = $2', [to, orderId]);
@@ -1023,8 +1049,8 @@ export class InventoryPlatformService implements OnModuleInit {
   ): Promise<string | null> {
     try {
       return await this.dataSource.transaction(work);
-    } catch (e: any) {
-      if (e?.response?.code !== 'IDEMPOTENCY_KEY_REUSED') throw e;
+    } catch (e) {
+      if (httpErrorBody(e)?.code !== 'IDEMPOTENCY_KEY_REUSED') throw e;
       const op = await this.replayIfExists(key, requestHash);
       if (!op) throw e;
       return null;
@@ -1034,17 +1060,18 @@ export class InventoryPlatformService implements OnModuleInit {
   private async dispatch(opId: string, lineCtx?: LineCtx) {
     try {
       return await this.ops.dispatch(opId);
-    } catch (e: any) {
+    } catch (e) {
       // Re-map INSUFFICIENT_STOCK lines with local ids.
-      if (
-        lineCtx &&
-        e?.response?.code === 'INSUFFICIENT_STOCK' &&
-        Array.isArray(e.response.lines)
-      ) {
+      const body = httpErrorBody(e);
+      if (lineCtx && body?.code === 'INSUFFICIENT_STOCK' && Array.isArray(body.lines)) {
         const op = await this.dataSource.getRepository(InventoryPlatformOp).findOneBy({ id: opId });
-        const raw = ((op?.result as any)?.error?.details?.lines ?? []) as Record<string, unknown>[];
+        const stored = op?.result as StoredOpError | null | undefined;
+        const raw = stored?.error?.details?.lines ?? [];
         if (raw.length)
-          throw insufficientStock(raw.map(this.resolveLineFactory(lineCtx)), e.response.message);
+          throw insufficientStock(
+            raw.map(this.resolveLineFactory(lineCtx)),
+            typeof body.message === 'string' ? body.message : undefined,
+          );
       }
       throw e;
     }

@@ -14,6 +14,8 @@ import {
 import { InventoryReceiptService } from './inventory-receipt.service';
 import { CreateReceiptDto } from './dto/create-receipt.dto';
 import { ReceiptQueryDto } from './dto/receipt-query.dto';
+import type { AuthRequest } from 'src/common/auth/auth-request';
+import { actorId } from 'src/common/auth/ownership';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
@@ -28,9 +30,9 @@ export class InventoryReceiptController {
   create(
     @Body() dto: CreateReceiptDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
-    @Req() req: any,
+    @Req() req: AuthRequest,
   ) {
-    return this.receiptService.createReceipt(dto, idempotencyKey, req.user?.user_id ?? null);
+    return this.receiptService.createReceipt(dto, idempotencyKey, actorId(req.user));
   }
 
   @Get()

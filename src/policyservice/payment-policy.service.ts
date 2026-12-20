@@ -5,16 +5,19 @@ import { UpdatePaymentPolicyDto } from './dto/update-payment-policy.dto';
 import { PaymentPolicyResponse } from './dto/payment-policy.response';
 import { PaymentPolicy } from './entities/payment-policy.entity'; // ví dụ
 
+/** Bản ghi cũ có thể mang cờ kích hoạt dưới tên isActive hoặc active. */
+type PaymentPolicyRow = PaymentPolicy & { isActive?: boolean; active?: boolean };
+
 @Injectable()
 export class PaymentPolicyService {
   // constructor(private readonly repo: Repository<PaymentPolicy>) {}
 
-  private toResponse(e: PaymentPolicy): PaymentPolicyResponse {
+  private toResponse(e: PaymentPolicyRow): PaymentPolicyResponse {
     return {
       id: e.id,
       name: e.name,
       description: e.description ?? undefined, // ⬅️ fix: null → undefined
-      isActive: (e as any).isActive ?? (e as any).active ?? false,
+      isActive: e.isActive ?? e.active ?? false,
       createdAt: e.createdAt,
       updatedAt: e.updatedAt,
     };
@@ -27,18 +30,18 @@ export class PaymentPolicyService {
 
   async findAll(): Promise<PaymentPolicyResponse[]> {
     const rows = (await /* this.repo.find() */ []) as PaymentPolicy[];
-    return rows.map(this.toResponse.bind(this));
+    return rows.map((row) => this.toResponse(row));
   }
 
   async findOne(id: string): Promise<PaymentPolicyResponse> {
-    const row = (await /* this.repo.findOneBy({ id }) */ null) as any as PaymentPolicy;
+    const row = (await /* this.repo.findOneBy({ id }) */ null) as PaymentPolicy | null;
     if (!row) throw new NotFoundException('Payment policy not found');
     return this.toResponse(row);
   }
 
   async update(id: string, dto: UpdatePaymentPolicyDto): Promise<PaymentPolicyResponse> {
     // await this.repo.update(id, dto);
-    const row = (await /* this.repo.findOneBy({ id }) */ null) as any as PaymentPolicy;
+    const row = (await /* this.repo.findOneBy({ id }) */ null) as PaymentPolicy | null;
     if (!row) throw new NotFoundException('Payment policy not found');
     return this.toResponse(row);
   }

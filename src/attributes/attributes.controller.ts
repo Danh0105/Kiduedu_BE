@@ -7,7 +7,6 @@ import {
   ParseIntPipe,
   Patch,
   Post,
-  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -15,16 +14,20 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { AttributesService } from './attributes.service';
-import type { AttributeInput, CategoryAttributeInput, OptionInput } from './attributes.service';
+import {
+  AttributeInputDto,
+  ListAttributesQueryDto,
+  OptionInputDto,
+} from './dto/attribute-input.dto';
 
-/** Quản lý thuộc tính EAV. Đọc công khai (storefront dựng bộ lọc); ghi cần product.attribute.manage. */
+/** Quản lý thuộc tính EAV. Đọc công khai; ghi cần product.attribute.manage. */
 @Controller('attributes')
 export class AttributesController {
   constructor(private readonly service: AttributesService) {}
 
   @Get()
-  list(@Query('q') q?: string, @Query('status') status?: string) {
-    return this.service.list({ q, status: status === undefined ? undefined : Number(status) });
+  list(@Query() query: ListAttributesQueryDto) {
+    return this.service.list({ q: query.q, status: query.status });
   }
 
   @Get(':id')
@@ -35,14 +38,14 @@ export class AttributesController {
   @Post()
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  create(@Body() body: AttributeInput) {
+  create(@Body() body: AttributeInputDto) {
     return this.service.create(body);
   }
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body: AttributeInput) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: AttributeInputDto) {
     return this.service.update(id, body);
   }
 
@@ -56,7 +59,7 @@ export class AttributesController {
   @Post(':id/options')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  addOption(@Param('id', ParseIntPipe) id: number, @Body() body: OptionInput) {
+  addOption(@Param('id', ParseIntPipe) id: number, @Body() body: OptionInputDto) {
     return this.service.addOption(id, body);
   }
 
@@ -66,7 +69,7 @@ export class AttributesController {
   updateOption(
     @Param('id', ParseIntPipe) id: number,
     @Param('optionId', ParseIntPipe) optionId: number,
-    @Body() body: OptionInput,
+    @Body() body: OptionInputDto,
   ) {
     return this.service.updateOption(id, optionId, body);
   }
@@ -79,27 +82,5 @@ export class AttributesController {
     @Param('optionId', ParseIntPipe) optionId: number,
   ) {
     return this.service.removeOption(id, optionId);
-  }
-}
-
-/** Thuộc tính của danh mục: trục biến thể / bắt buộc / lọc / thứ tự / nhóm. */
-@Controller('categories/:categoryId/attributes')
-export class CategoryAttributesController {
-  constructor(private readonly service: AttributesService) {}
-
-  @Get()
-  list(@Param('categoryId', ParseIntPipe) categoryId: number) {
-    return this.service.categoryAttributes(categoryId);
-  }
-
-  /** body { attributes: [{ attributeId|code, isVariantAxis, isRequired, isFilterable, sortOrder, groupName }] } — thay toàn bộ. */
-  @Put()
-  @UseGuards(JwtAuthGuard, PermissionGuard)
-  @Permissions('product.attribute.manage')
-  set(
-    @Param('categoryId', ParseIntPipe) categoryId: number,
-    @Body('attributes') attributes: CategoryAttributeInput[],
-  ) {
-    return this.service.setCategoryAttributes(categoryId, attributes);
   }
 }

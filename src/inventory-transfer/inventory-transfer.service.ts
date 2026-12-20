@@ -9,6 +9,8 @@ import { InventoryTransferItem } from './entities/inventory-transfer-item.entity
 import { ProductVariantInventory } from '../inventory/entities/product-variant-inventory.entity';
 
 import { CreateTransferDto } from './dto/create-transfer.dto';
+import type { RequestUser } from 'src/common/auth/auth-request';
+import { actorId } from 'src/common/auth/ownership';
 import { InventoryTransactionService } from 'src/inventory-transactions/inventory-transaction.service';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
 import { DocumentNumberService } from 'src/common/document-number/document-number.service';
@@ -95,7 +97,7 @@ export class InventoryTransferService {
       return transfer;
     });
   }
-  async receiveTransfer(transferCode: string, user) {
+  async receiveTransfer(transferCode: string, user: RequestUser) {
     if (this.platform.enabled) return this.platform.receiveTransfer(transferCode);
     return this.dataSource.transaction(async (manager) => {
       const transfer = await manager.findOne(InventoryTransfer, {
@@ -153,7 +155,7 @@ export class InventoryTransferService {
       }
 
       transfer.status = 'RECEIVED';
-      transfer.receivedById = user.id;
+      transfer.receivedById = actorId(user);
       transfer.receivedAt = new Date();
 
       await manager.save(transfer);

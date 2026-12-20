@@ -12,38 +12,14 @@ import {
   AttributeDataType,
 } from 'src/products/entities/attribute.entity';
 import { AttributeOption } from 'src/products/entities/attribute-option.entity';
-import { CategoryAttribute } from 'src/products/entities/category-attribute.entity';
 import { ProductDetailAttributeValue } from 'src/product-details/entities/product-detail-attribute-value.entity';
+import type { AttributeInputDto, OptionInputDto } from './dto/attribute-input.dto';
 
 const CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const SELECT_TYPES: AttributeDataType[] = ['SELECT', 'MULTI_SELECT'];
 
-export interface AttributeInput {
-  code?: string;
-  name?: string;
-  dataType?: string;
-  unit?: string | null;
-  description?: string | null;
-  status?: number;
-  options?: OptionInput[];
-}
-export interface OptionInput {
-  value?: string;
-  label?: string;
-  colorHex?: string | null;
-  sortOrder?: number;
-  status?: number;
-}
-export interface CategoryAttributeInput {
-  attributeId?: number;
-  code?: string;
-  isVariantAxis?: boolean;
-  isRequired?: boolean;
-  isFilterable?: boolean;
-  sortOrder?: number;
-  groupName?: string | null;
-}
-
+export type AttributeInput = AttributeInputDto;
+export type OptionInput = OptionInputDto;
 /** Mã từ chuỗi bất kỳ: "Màu sắc" → "mau_sac". */
 export function toCode(s: string): string {
   return s
@@ -88,7 +64,7 @@ export class AttributesService {
     return a;
   }
 
-  private dataType(v: unknown): AttributeDataType {
+  private dataType(v: string | undefined): AttributeDataType {
     const t = String(v ?? 'TEXT').toUpperCase();
     if (!(ATTRIBUTE_DATA_TYPES as readonly string[]).includes(t))
       throw new BadRequestException(`dataType phải là ${ATTRIBUTE_DATA_TYPES.join('/')}`);
@@ -147,13 +123,6 @@ export class AttributesService {
       const t = this.dataType(input.dataType);
       if (t !== a.dataType && (await this.valueCount(id)) > 0)
         throw new ConflictException('Thuộc tính đã có giá trị, không đổi được kiểu dữ liệu');
-      if (t !== 'SELECT') {
-        const axis = await this.ds
-          .getRepository(CategoryAttribute)
-          .count({ where: { attribute_id: id, isVariantAxis: true } });
-        if (axis)
-          throw new ConflictException('Thuộc tính đang là trục biến thể, phải giữ kiểu SELECT');
-      }
       a.dataType = t;
     }
     if (input.unit !== undefined) a.unit = input.unit?.trim() || null;
@@ -228,60 +197,5 @@ export class AttributesService {
       );
     await this.options.delete({ optionId });
     return { success: true };
-  }
-
-  // ------------------------------------------------------------ category ↔ attributes
-  async categoryAttributes(categoryId: number) {
-    return this.ds.getRepository(CategoryAttribute).find({
-      where: { category_id: categoryId },
-      relations: { attribute: { options: true } },
-      order: { sortOrder: 'ASC', attribute_id: 'ASC' },
-    });
-  }
-
-  /** Thay toàn bộ danh sách thuộc tính của danh mục. */
-  async setCategoryAttributes(categoryId: number, items: CategoryAttributeInput[]) {
-    if (!Array.isArray(items)) throw new BadRequestException('Danh sách thuộc tính phải là mảng');
-    return this.ds.transaction(async (m) => {
-      const [cat] = await m.query('SELECT category_id FROM categories WHERE category_id = $1', [
-        categoryId,
-      ]);
-      if (!cat) throw new NotFoundException('Không tìm thấy danh mục');
-      const rows: CategoryAttribute[] = [];
-      const seen = new Set<number>();
-      for (const [i, it] of items.entries()) {
-        const a = await m.findOne(Attribute, {
-          where: it.attributeId
-            ? { attributeId: Number(it.attributeId) }
-            : { code: String(it.code ?? '') },
-        });
-        if (!a)
-          throw new BadRequestException(`Thuộc tính ${it.attributeId ?? it.code} không tồn tại`);
-        if (seen.has(a.attributeId))
-          throw new BadRequestException(`Thuộc tính ${a.name} bị gửi trùng`);
-        seen.add(a.attributeId);
-        if (it.isVariantAxis && a.dataType !== 'SELECT')
-          throw new BadRequestException(`${a.name}: trục biến thể phải là thuộc tính kiểu SELECT`);
-        rows.push(
-          m.create(CategoryAttribute, {
-            category_id: categoryId,
-            attribute_id: a.attributeId,
-            isVariantAxis: Boolean(it.isVariantAxis),
-            isRequired: Boolean(it.isRequired || it.isVariantAxis),
-            isFilterable: Boolean(it.isFilterable),
-            sortOrder: Number.isInteger(it.sortOrder) ? Number(it.sortOrder) : i,
-            groupName: it.groupName?.trim() || null,
-          }),
-        );
-      }
-      // Bỏ một thuộc tính khỏi danh mục: giá trị cũ của SKU vẫn giữ (chỉ không còn bắt buộc/hiển thị theo danh mục).
-      await m.delete(CategoryAttribute, { category_id: categoryId });
-      if (rows.length) await m.save(rows);
-      return m.find(CategoryAttribute, {
-        where: { category_id: categoryId },
-        relations: { attribute: { options: true } },
-        order: { sortOrder: 'ASC' },
-      });
-    });
   }
 }

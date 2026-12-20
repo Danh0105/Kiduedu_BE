@@ -1,5 +1,5 @@
-export function sortObject(obj: Record<string, any>) {
-  const sorted: Record<string, any> = {};
+export function sortObject<T>(obj: Record<string, T>): Record<string, T> {
+  const sorted: Record<string, T> = {};
   const keys = Object.keys(obj).sort();
 
   for (const key of keys) {

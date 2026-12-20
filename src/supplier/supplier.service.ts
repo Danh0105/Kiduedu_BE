@@ -148,7 +148,7 @@ export class SupplierService {
 
   async remove(id: string, user?: AuthUser) {
     const supplier = await this.findOne(id, user);
-    const [{ n }] = await this.supplierRepository.query(
+    const [{ n }]: { n: number }[] = await this.supplierRepository.query(
       'SELECT count(*)::int AS n FROM inventory_receipts WHERE supplier_id = $1',
       [id],
     );

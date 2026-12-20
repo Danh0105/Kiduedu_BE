@@ -9,6 +9,7 @@ import {
   ArrayNotEmpty,
   IsIn,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -56,6 +57,7 @@ export class CreateIssueDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   referenceNo?: string;
 
   @IsOptional()

@@ -6,14 +6,14 @@ import {
   Param,
   Patch,
   Delete,
+  ParseIntPipe,
   Query,
   UseGuards,
 } from '@nestjs/common';
 
 import { WarehouseService } from './warehouse.service';
 import { WarehouseOverviewService } from './warehouse-overview.service';
-import type { OverviewQuery } from './warehouse-overview.service';
-import { Warehouse } from './warehouse.entity';
+import { CreateWarehouseDto, OverviewQueryDto, UpdateWarehouseDto } from './dto/warehouse.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
@@ -28,7 +28,7 @@ export class WarehouseController {
 
   @Post()
   @Permissions('inventory.create')
-  create(@Body() data: Partial<Warehouse>) {
+  create(@Body() data: CreateWarehouseDto) {
     return this.warehouseService.create(data);
   }
 
@@ -41,25 +41,25 @@ export class WarehouseController {
   /** Tổng quan kho: số dư, biến động, cảnh báo. Khai báo trước ':id'. */
   @Get('overview')
   @Permissions('inventory.read')
-  overview(@Query() q: OverviewQuery) {
+  overview(@Query() q: OverviewQueryDto) {
     return this.overviewService.overview(q);
   }
 
   @Get(':id')
   @Permissions('inventory.read')
-  findOne(@Param('id') id: number) {
+  findOne(@Param('id', ParseIntPipe) id: number) {
     return this.warehouseService.findOne(id);
   }
 
   @Patch(':id')
   @Permissions('inventory.create')
-  update(@Param('id') id: number, @Body() data: Partial<Warehouse>) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() data: UpdateWarehouseDto) {
     return this.warehouseService.update(id, data);
   }
 
   @Delete(':id')
   @Permissions('inventory.create')
-  remove(@Param('id') id: number) {
+  remove(@Param('id', ParseIntPipe) id: number) {
     return this.warehouseService.remove(id);
   }
 }

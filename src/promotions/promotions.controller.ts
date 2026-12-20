@@ -14,7 +14,8 @@ import {
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
-import { PromotionItemInput, PromotionsService } from './promotions.service';
+import { ApplyVoucherDto, PromotionsQueryDto, PromotionWriteDto } from './dto/promotion.dto';
+import { PromotionsService } from './promotions.service';
 
 /**
  * Khuyến mãi (một bảng): type = ORDER | PRODUCT | PRODUCT_DETAIL | CATEGORY, ref_id = id đối tượng.
@@ -31,10 +32,8 @@ export class PromotionsController {
 
   /** Checkout: { code, orderTotal, items?: [{ variantId, quantity, pricePerUnit }] } → voucher + discountAmount. */
   @Post('apply-voucher')
-  validateVoucher(
-    @Body() body: { code: string; orderTotal: number; items?: PromotionItemInput[] },
-  ) {
-    if (!body?.code) throw new BadRequestException('Thiếu mã voucher');
+  validateVoucher(@Body() body: ApplyVoucherDto) {
+    if (!body.code) throw new BadRequestException('Thiếu mã voucher');
     if (body.orderTotal == null && !body.items?.length)
       throw new BadRequestException('Thiếu tổng tiền đơn hàng');
     return this.promotionsService.applyVoucher(
@@ -47,8 +46,8 @@ export class PromotionsController {
   @Get()
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('promotion.read')
-  findAll(@Query('isActive') isActive?: string) {
-    return this.promotionsService.findAll(isActive !== undefined ? isActive === 'true' : undefined);
+  findAll(@Query() query: PromotionsQueryDto) {
+    return this.promotionsService.findAll(query.isActive);
   }
 
   @Get(':id')
@@ -61,14 +60,14 @@ export class PromotionsController {
   @Post()
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('promotion.create')
-  create(@Body() body: Record<string, any>) {
+  create(@Body() body: PromotionWriteDto) {
     return this.promotionsService.create(body);
   }
 
   @Put(':id')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('promotion.update')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, any>) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: PromotionWriteDto) {
     return this.promotionsService.update(id, body);
   }
 

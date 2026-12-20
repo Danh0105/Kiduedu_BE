@@ -13,7 +13,7 @@ import type { Order } from 'src/orders/entities/order.entity';
 import { User } from 'src/users/entities/user.entity';
 import { CustomerAddress } from 'src/customer-address/entities/customer-address.entity';
 import { Customer, CustomerSource, CustomerType } from './entities/customer.entity';
-import type { CustomersQueryDto } from './customers-query.dto';
+import type { CustomersQueryDto } from './dto/customers-query.dto';
 
 export interface CustomerSummary {
   customerId: number;

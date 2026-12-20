@@ -11,11 +11,33 @@ import { UploadService } from '../upload/upload.service';
 import slugify from 'slugify';
 import { sellPricesOnly } from 'src/product-details/price-types';
 import { loadProductTags, parseTagNames, setProductTags } from '../tags/product-tags';
+import { subtreeIdsSql } from 'src/categories/category-tree';
+import type { ImageManifestItemDto, ProductBodyDto } from './dto/product-body.dto';
+
+/** Dòng raw SQL của searchSkus. */
+interface SkuSearchRow {
+  product_detail_id: number;
+  product_id: number;
+  name: string;
+  barcode: string | null;
+  tracking_type: string;
+  product_name: string;
+  image: string | null;
+  unit_name: string | null;
+  inventory: { warehouseId: number; stockQuantity: number }[];
+}
+interface ProductOwnerRow {
+  product_id?: number;
+  created_by: number | null;
+  status?: number;
+}
 
 /** Sản phẩm bắt buộc thuộc một danh mục. */
 const CATEGORY_REQUIRED = 'Sản phẩm phải thuộc một danh mục';
 async function assertCategory(m: EntityManager, categoryId: number | null | undefined) {
-  const [row] = await m.query('SELECT 1 FROM categories WHERE category_id = $1', [categoryId]);
+  const [row]: unknown[] = await m.query('SELECT 1 FROM categories WHERE category_id = $1', [
+    categoryId,
+  ]);
   if (!row) throw new BadRequestException('Danh mục không tồn tại');
 }
 
@@ -87,18 +109,10 @@ export class ProductService {
     if (publicOnly) qb.andWhere('(p.status & :visible) <> 0', { visible: ProductStatus.Visible });
     if (filters.status !== undefined) qb.andWhere('p.status = :status', { status: filters.status });
     if (filters.categoryId)
-      // Chọn danh mục cha thì lấy cả sản phẩm của các danh mục con.
-      qb.andWhere(
-        `p.categoryId IN (
-          WITH RECURSIVE cat_tree AS (
-            SELECT category_id FROM categories WHERE category_id = :categoryId
-            UNION
-            SELECT c.category_id FROM categories c JOIN cat_tree t ON c.parent_category_id = t.category_id
-          )
-          SELECT category_id FROM cat_tree
-        )`,
-        { categoryId: filters.categoryId },
-      );
+      // Lọc theo danh mục lấy cả các danh mục con cháu.
+      qb.andWhere(`p.categoryId IN (${subtreeIdsSql(':categoryId')})`, {
+        categoryId: filters.categoryId,
+      });
     if (filters.q) qb.andWhere('p.productName ILIKE :q', { q: `%${filters.q}%` });
     if (filters.createdBy)
       qb.andWhere('p.createdBy = :createdBy', { createdBy: filters.createdBy });
@@ -210,7 +224,7 @@ export class ProductService {
       owner = `AND p.created_by = $${params.length}`;
     }
     params.push(limit);
-    const rows: any[] = await this.ds.query(
+    const rows: SkuSearchRow[] = await this.ds.query(
       `WITH s AS (
         SELECT d.product_detail_id, d.product_id, d.name, d.barcode, d.tracking_type,
                p.product_name, p.image, u.name AS unit_name,
@@ -277,13 +291,16 @@ export class ProductService {
     if (!product) throw new NotFoundException('Product not found');
     return this.findOne(product.productId);
   }
-  private productFields(
-    body: Record<string, any>,
-    currentStatus = ProductStatus.Visible,
-  ): DeepPartial<Product> {
+  private productFields(body: ProductBodyDto, currentStatus = ProductStatus.Visible) {
     const data: DeepPartial<Product> = {};
-    for (const key of ['productName', 'shortDescription', 'longDescription', 'origin', 'slug'])
-      if (body[key] !== undefined) data[key] = body[key];
+    for (const key of [
+      'productName',
+      'shortDescription',
+      'longDescription',
+      'origin',
+      'slug',
+    ] as const)
+      if (body[key] !== undefined) Object.assign(data, { [key]: body[key] });
     if (body.product_name !== undefined) data.productName = body.product_name;
     if (body.status !== undefined) {
       const status = Number(body.status);
@@ -293,27 +310,27 @@ export class ProductService {
     }
     if (body.categoryId !== undefined || body.category_id !== undefined) {
       const raw = body.categoryId ?? body.category_id;
-      if (raw === null || raw === '' || raw === 'null')
-        throw new BadRequestException(CATEGORY_REQUIRED);
+      if (raw == null) throw new BadRequestException(CATEGORY_REQUIRED);
       const categoryId = Number(raw);
       if (!Number.isInteger(categoryId) || categoryId <= 0)
         throw new BadRequestException('Danh mục không hợp lệ');
       data.categoryId = categoryId;
     }
-    for (const key of ['userManual', 'cautionNotes'])
-      if (body[key] !== undefined) {
-        try {
-          data[key] = typeof body[key] === 'string' ? JSON.parse(body[key]) : body[key];
-        } catch {
-          throw new BadRequestException(`Invalid ${key} JSON`);
-        }
+    for (const key of ['userManual', 'cautionNotes'] as const) {
+      const raw = body[key];
+      if (raw === undefined) continue;
+      let value: unknown;
+      try {
+        value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch {
+        throw new BadRequestException(`Invalid ${key} JSON`);
       }
+      Object.assign(data, { [key]: value });
+    }
     if (body.featured !== undefined) {
       const status = data.status ?? currentStatus;
       data.status =
-        body.featured === true || body.featured === 'true'
-          ? status | ProductStatus.Featured
-          : status & ~ProductStatus.Featured;
+        body.featured === true ? status | ProductStatus.Featured : status & ~ProductStatus.Featured;
     }
     return data;
   }
@@ -321,7 +338,7 @@ export class ProductService {
     return file.filename ? `/uploads/${file.filename}` : this.uploads.uploadFile(file);
   }
   async create(
-    body: Record<string, any>,
+    body: ProductBodyDto,
     images: { file: Express.Multer.File; isPrimary: boolean }[] = [],
     req?: { user?: AuthUser },
   ) {
@@ -358,7 +375,7 @@ export class ProductService {
   }
   async update(
     id: number,
-    body: Record<string, any>,
+    body: ProductBodyDto,
     files: Express.Multer.File[] = [],
     req?: { user?: AuthUser },
   ) {
@@ -368,7 +385,7 @@ export class ProductService {
     await this.ds.transaction(async (manager) => {
       const product = await manager.findOne(Product, { where: { productId: id } });
       if (!product) throw new NotFoundException('Product not found');
-      const [owner] = await manager.query(
+      const [owner]: ProductOwnerRow[] = await manager.query(
         'SELECT created_by FROM products WHERE product_id = $1 FOR UPDATE',
         [id],
       );
@@ -397,7 +414,7 @@ export class ProductService {
   private async updateImages(
     manager: EntityManager,
     product: Product,
-    body: Record<string, any>,
+    body: ProductBodyDto,
     files: Express.Multer.File[],
     actor: number | null,
   ) {
@@ -415,7 +432,7 @@ export class ProductService {
         throw new BadRequestException('imageManifest must be an array');
       const usedImageIds = new Set<number>();
       const usedNewImageIndexes = new Set<number>();
-      const manifest = body.imageManifest.map((input: any) => {
+      const manifest = body.imageManifest.map((input: ImageManifestItemDto) => {
         if (!input || typeof input !== 'object')
           throw new BadRequestException('Invalid image metadata');
         if (input.imageId !== undefined && input.imageId !== null) {
@@ -428,6 +445,7 @@ export class ProductService {
         }
         const newImageIndex = input.newImageIndex;
         if (
+          newImageIndex === undefined ||
           !Number.isInteger(newImageIndex) ||
           newImageIndex < 0 ||
           newImageIndex >= newImageFiles.length ||
@@ -435,7 +453,7 @@ export class ProductService {
         )
           throw new BadRequestException('Invalid new image metadata');
         usedNewImageIndexes.add(newImageIndex);
-        return { input, file: newImageFiles[newImageIndex] as Express.Multer.File };
+        return { input, file: newImageFiles[newImageIndex] };
       });
       if (usedNewImageIndexes.size !== newImageFiles.length)
         throw new BadRequestException('Each uploaded image needs a manifest entry');
@@ -491,7 +509,7 @@ export class ProductService {
    */
   async remove(id: number, req?: { user?: AuthUser }) {
     return this.ds.transaction(async (m) => {
-      const [row] = await m.query(
+      const [row]: ProductOwnerRow[] = await m.query(
         'SELECT product_id, created_by, status FROM products WHERE product_id = $1 FOR UPDATE',
         [id],
       );

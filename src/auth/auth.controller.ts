@@ -18,6 +18,7 @@ import { Public } from './public.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PhoneCheckDto, PhoneLoginDto, PhoneRegisterDto } from './dto/phone-auth.dto';
 import { normalizeVnPhone } from '../common/normalize-vn-phone';
+import type { AuthRequest } from '../common/auth/auth-request';
 
 @Controller('auth')
 export class AuthController {
@@ -90,7 +91,7 @@ export class AuthController {
   }
   @UseGuards(JwtAuthGuard)
   @Get('/profile')
-  getProfile(@Request() req) {
+  getProfile(@Request() req: AuthRequest) {
     return req.user;
   }
 }

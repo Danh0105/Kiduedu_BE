@@ -1,8 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
-import { actorId, assertOwnerOrAdmin, isAdmin, isStoreOwner } from './ownership';
+import { actorId, assertOwnerOrAdmin, isAdmin, isStoreOwner, type AuthUser } from './ownership';
 
-const admin = { user_id: 1, role: { id: 1, name: 'Admin' } } as any;
-const staff = { user_id: 7, role: { id: 3, name: 'staff' } } as any;
+const admin = { user_id: 1, role: { id: 1, name: 'Admin' } } as AuthUser;
+const staff = { user_id: 7, role: { id: 3, name: 'staff' } } as AuthUser;
 
 describe('ownership', () => {
   it('detects admin case-insensitively', () => {

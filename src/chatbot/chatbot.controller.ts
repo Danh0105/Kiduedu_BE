@@ -4,6 +4,7 @@ import { CreateNodeDto } from './dto/create-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
 import { CreateOptionDto } from './dto/create-option.dto';
 import { UpdateOptionDto } from './dto/update-option.dto';
+import { ChatbotMenuDto } from './dto/chatbot-menu.dto';
 
 @Controller('chatbot')
 export class ChatbotController {
@@ -49,15 +50,12 @@ export class ChatbotController {
   }
 
   @Post('menu')
-  async menu(@Body() body: { key?: string }) {
+  async menu(@Body() body: ChatbotMenuDto) {
     const key = body.key || null;
 
-    let node;
-    if (!key) {
-      node = await this.chatbotService.findStartNode();
-    } else {
-      node = await this.chatbotService.findNodeByKey(key);
-    }
+    const node = !key
+      ? await this.chatbotService.findStartNode()
+      : await this.chatbotService.findNodeByKey(key);
 
     return {
       text: node.content,

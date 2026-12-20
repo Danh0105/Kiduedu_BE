@@ -4,7 +4,6 @@ import {
   Body,
   Get,
   Query,
-  Res,
   HttpCode,
   HttpStatus,
   UseGuards,
@@ -28,6 +27,10 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
 import { Permissions } from 'src/auth/permissions.decorator';
+import type { AuthRequest } from 'src/common/auth/auth-request';
+import { PermissionIdsDto } from 'src/permission/dto/permission-ids.dto';
+import { UpdateUserRoleDto } from './dto/update-user-role.dto';
+import { CheckVerifyQueryDto } from './dto/check-verify-query.dto';
 
 @Controller('users')
 export class UsersController {
@@ -98,8 +101,8 @@ export class UsersController {
    } */
 
   @Get('check-verify')
-  async checkVerify(@Query('email') email: string) {
-    const user = await this.usersService.findByEmail(email);
+  async checkVerify(@Query() query: CheckVerifyQueryDto) {
+    const user = await this.usersService.findByEmail(query.email);
     return { verified: user?.emailVerified ?? false };
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -118,21 +121,15 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Post(':id/permissions')
-  grantUserPermissions(
-    @Param('id', ParseIntPipe) id: number,
-    @Body('permissionIds') permissionIds: number[],
-  ) {
-    return this.usersService.grantUserPermissions(id, permissionIds);
+  grantUserPermissions(@Param('id', ParseIntPipe) id: number, @Body() body: PermissionIdsDto) {
+    return this.usersService.grantUserPermissions(id, body.permissionIds);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Delete(':id/permissions')
-  revokeUserPermissions(
-    @Param('id', ParseIntPipe) id: number,
-    @Body('permissionIds') permissionIds: number[],
-  ) {
-    return this.usersService.revokeUserPermissions(id, permissionIds);
+  revokeUserPermissions(@Param('id', ParseIntPipe) id: number, @Body() body: PermissionIdsDto) {
+    return this.usersService.revokeUserPermissions(id, body.permissionIds);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -153,15 +150,15 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Delete(':id')
-  async deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    const adminId = req.user.sub || req.user.user_id;
+  async deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req: AuthRequest) {
+    const adminId = Number(req.user.user_id);
     return this.usersService.deleteUserByAdmin(id, adminId);
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Patch(':id')
-  updateUserRole(@Param('id', ParseIntPipe) id: number, @Body('roleId') roleId: number) {
-    return this.usersService.updateUserRole(id, roleId);
+  updateUserRole(@Param('id', ParseIntPipe) id: number, @Body() body: UpdateUserRoleDto) {
+    return this.usersService.updateUserRole(id, body.roleId);
   }
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')

@@ -5,6 +5,17 @@ import { signData, verifySignature } from './vietqr.crypto';
 import { randomUUID } from 'crypto';
 import { GenerateVietQrDto } from './generate-vietqr.dto';
 
+/** Phản hồi VietinBank (chỉ các trường dùng để kiểm chữ ký; phần còn lại trả nguyên cho FE). */
+export interface VietQrResponse {
+  requestId: string;
+  providerId: string;
+  merchantId: string;
+  clientDt: string;
+  status: { statusCode: string; [key: string]: unknown };
+  signature: string;
+  [key: string]: unknown;
+}
+
 @Injectable()
 export class VietQrService {
   async generateQr(dto: GenVietQrDto) {
@@ -22,7 +33,7 @@ export class VietQrService {
 
       dto.signature = signData(signDataString, process.env.VIETINBANK_PRIVATE_KEY_PATH!);
       console.log(dto);
-      const res = await axios.post(`${process.env.VIETINBANK_BASE_URL}`, dto, {
+      const res = await axios.post<VietQrResponse>(`${process.env.VIETINBANK_BASE_URL}`, dto, {
         headers: {
           'Content-Type': 'application/json',
           'x-ibm-client-id': process.env.VIETINBANK_CLIENT_ID!,

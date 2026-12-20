@@ -13,7 +13,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { OrderStatus } from 'src/orders/order-status.enum';
 import { CustomerAddress } from 'src/customer-address/entities/customer-address.entity';
-import { CustomersQueryDto } from './customers-query.dto';
+import { CustomersQueryDto } from './dto/customers-query.dto';
 import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
 import { Customer, CustomerType } from './entities/customer.entity';

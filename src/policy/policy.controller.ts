@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Body, Param, Delete, Put } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Put, ParseUUIDPipe } from '@nestjs/common';
 import { PolicyService } from './policy.service';
 import { Policy } from './policy.entity';
+import { CreatePolicyDto } from './dto/create-policy.dto';
+import { UpdatePolicyDto } from './dto/update-policy.dto';
 
 @Controller('policies')
 export class PolicyController {
@@ -12,22 +14,22 @@ export class PolicyController {
   }
 
   @Get(':id')
-  getOne(@Param('id') id: string) {
+  getOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.policyService.findOne(id);
   }
 
   @Post()
-  create(@Body() data: Partial<Policy>) {
+  create(@Body() data: CreatePolicyDto) {
     return this.policyService.create(data);
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() data: Partial<Policy>) {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() data: UpdatePolicyDto) {
     return this.policyService.update(id, data);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.policyService.remove(id);
   }
 }

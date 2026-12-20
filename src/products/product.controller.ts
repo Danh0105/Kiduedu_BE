@@ -14,7 +14,6 @@ import {
   UploadedFile,
   ParseIntPipe,
   BadRequestException,
-  ValidationPipe,
   Req,
   NotFoundException,
 } from '@nestjs/common';
@@ -36,6 +35,12 @@ import { ProductService } from './product.service';
 import { GetProductsQueryDto } from './dto/get-product-query.dto';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { actorId, isStoreOwner } from 'src/common/auth/ownership';
+import type { AuthRequest } from 'src/common/auth/auth-request';
+import {
+  InventoryReceiptProductQueryDto,
+  InventorySkuQueryDto,
+  ProductBodyDto,
+} from './dto/product-body.dto';
 
 @Controller('products')
 export class ProductController {
@@ -66,24 +71,12 @@ export class ProductController {
   )
   async create(
     @UploadedFiles() files: Express.Multer.File[],
-    @Body(new ValidationPipe({ transform: true })) body: any,
-    @Req() req,
+    @Body() body: ProductBodyDto,
+    @Req() req: AuthRequest,
   ) {
     files ??= [];
     /* ===============================
-    1) PARSE VARIANTS
-=============================== */
-    let variants = [];
-    if (body.variants) {
-      try {
-        variants = typeof body.variants === 'string' ? JSON.parse(body.variants) : body.variants;
-      } catch {
-        throw new BadRequestException('variants must be valid JSON');
-      }
-    }
-
-    /* ===============================
-        2) TÁCH FILE
+        1) TÁCH FILE (variants đã được ProductBodyDto parse + kiểm)
     =============================== */
     const primaryIndex = Number(body.primaryImageIndex ?? 0);
 
@@ -95,13 +88,10 @@ export class ProductController {
       }));
 
     /* ===============================
-        3) GỌI SERVICE
+        2) GỌI SERVICE
     =============================== */
     return this.productService.create(
-      {
-        ...body,
-        variants,
-      },
+      { ...body, variants: body.variants ?? [] },
       productImages,
       req,
     );
@@ -138,7 +128,7 @@ export class ProductController {
   @Get('admin')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.read')
-  async findAllForAdmin(@Query() query: AdminProductQueryDto, @Req() req) {
+  async findAllForAdmin(@Query() query: AdminProductQueryDto, @Req() req: AuthRequest) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
 
@@ -213,15 +203,11 @@ export class ProductController {
   @Get('admin-inventory-receipt')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.read')
-  async findAllForAdminInventoryReceipt(
-    @Query('page') page = 1,
-    @Query('limit') limit = 20,
-    @Query('q') q?: string,
-  ) {
+  async findAllForAdminInventoryReceipt(@Query() query: InventoryReceiptProductQueryDto) {
     const result = await this.productService.findAllForAdminInventoryReceipt(
-      Number(page),
-      Number(limit),
-      q,
+      query.page,
+      query.limit,
+      query.q,
     );
 
     return {
@@ -242,17 +228,17 @@ export class ProductController {
   @Get('admin-inventory-skus')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.read')
-  async searchInventorySkus(@Query('q') q = '', @Query('limit') limit = 30, @Req() req) {
+  async searchInventorySkus(@Query() query: InventorySkuQueryDto, @Req() req: AuthRequest) {
     const data = await this.productService.searchSkus(
-      q,
-      Number(limit),
+      query.q,
+      query.limit,
       isStoreOwner(req.user) ? (actorId(req.user) ?? -1) : undefined,
     );
     return { success: true, statusCode: HttpStatus.OK, data };
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: number) {
+  async findOne(@Param('id', ParseIntPipe) id: number) {
     const product = await this.productService.findOne(id);
 
     return {
@@ -279,35 +265,16 @@ export class ProductController {
   async update(
     @Param('id', ParseIntPipe) id: number,
     @UploadedFiles() files: Express.Multer.File[] = [], // ← Nhận mảng tất cả file
-    @Body(
-      new ValidationPipe({
-        transform: true,
-        whitelist: true,
-        forbidNonWhitelisted: false,
-        forbidUnknownValues: false,
-        skipMissingProperties: true,
-      }),
-    )
-    body: any,
-    @Req() req,
+    @Body() body: ProductBodyDto, // images/imageManifest/variants đã được parse JSON + kiểm
+    @Req() req: AuthRequest,
   ) {
-    const update = { ...body };
-
-    try {
-      for (const field of ['images', 'imageManifest', 'variants']) {
-        if (typeof body[field] === 'string') update[field] = JSON.parse(body[field]);
-      }
-    } catch {
-      throw new BadRequestException('Image metadata and variants must be valid JSON');
-    }
-
-    return this.productService.update(id, update, files, req);
+    return this.productService.update(id, body, files, req);
   }
 
   @Delete(':id')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.delete')
-  async remove(@Param('id', ParseIntPipe) id: number, @Req() req) {
+  async remove(@Param('id', ParseIntPipe) id: number, @Req() req: AuthRequest) {
     const result = await this.productService.remove(id, req);
     return {
       success: true,

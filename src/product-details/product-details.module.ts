@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Product } from 'src/products/entities/product.entity';
-import { CategoryAttribute } from 'src/products/entities/category-attribute.entity';
 import { ProductUnit } from 'src/product-units/product-unit.entity';
 import { UploadService } from 'src/upload/upload.service';
 import { ProductDetail } from './entities/product-detail.entity';
@@ -17,7 +16,6 @@ import { ProductDetailsService } from './product-details.service';
       ProductDetailPrice,
       ProductDetailAttributeValue,
       Product,
-      CategoryAttribute,
       ProductUnit,
     ]),
   ],

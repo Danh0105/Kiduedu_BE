@@ -1,12 +1,14 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe } from '@nestjs/common';
 import { PrizesService } from './prizes.service';
+import { CreatePrizeDto } from './dto/create-prize.dto';
+import { UpdatePrizeDto } from './dto/update-prize.dto';
 
 @Controller('prizes')
 export class PrizesController {
   constructor(private readonly prizesService: PrizesService) {}
 
   @Post()
-  create(@Body() body) {
+  create(@Body() body: CreatePrizeDto) {
     return this.prizesService.create(body);
   }
 
@@ -21,7 +23,7 @@ export class PrizesController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: UpdatePrizeDto) {
     return this.prizesService.update(id, body);
   }
 

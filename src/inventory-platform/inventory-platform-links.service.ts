@@ -9,6 +9,20 @@ export const platformItemSku = (variantId: number) => `KD-V-${variantId}`;
 
 type Db = DataSource | EntityManager;
 
+interface DetailSpecRow {
+  product_detail_id: number;
+  name: string | null;
+  tracking_type: string | null;
+  allocation_strategy: string | null;
+  require_expiry: boolean | null;
+  low_stock_threshold: number | string | null;
+  product_name: string | null;
+  unit_code: string | null;
+  unit_name: string | null;
+  unit_dimension: string | null;
+  allows_fraction: boolean | null;
+}
+
 /**
  * Mapping between local numeric ids and Inventory Platform UUIDs (table inventory_platform_links).
  * Platform objects are created lazily with deterministic Idempotency-Keys, so concurrent callers converge.
@@ -26,7 +40,11 @@ export class InventoryPlatformLinksService {
   async ensureWarehouse(warehouseId: number): Promise<string> {
     const existing = await this.findPlatformId('warehouse', warehouseId);
     if (existing) return existing;
-    const [wh] = await this.dataSource.query(
+    const [wh]: {
+      warehouse_id: number;
+      warehouse_code: string | null;
+      warehouse_name: string | null;
+    }[] = await this.dataSource.query(
       'SELECT warehouse_id, warehouse_code, warehouse_name FROM warehouses WHERE warehouse_id = $1',
       [warehouseId],
     );
@@ -71,7 +89,9 @@ export class InventoryPlatformLinksService {
     allowsFraction: boolean;
   }) {
     if (this.units.has(unit.code)) return;
-    const listed = await this.client.get<any>('/v1/units');
+    const listed = await this.client.get<{ code: string }[] | { data?: { code: string }[] } | null>(
+      '/v1/units',
+    );
     const rows: { code: string }[] = Array.isArray(listed) ? listed : (listed?.data ?? []);
     if (!rows.some((u) => u.code === unit.code)) {
       try {
@@ -96,7 +116,7 @@ export class InventoryPlatformLinksService {
   // ---------------- product details (variants) / items ----------------
   /** Settings of a product detail that map onto the platform item. */
   private async detailItemSpec(variantId: number) {
-    const [v] = await this.dataSource.query(
+    const [v]: DetailSpecRow[] = await this.dataSource.query(
       `SELECT d.product_detail_id, d.name, d.tracking_type, d.allocation_strategy, d.require_expiry,
               d.low_stock_threshold, p.product_name,
               u.code AS unit_code, u.name AS unit_name, u.dimension AS unit_dimension, u.allows_fraction
@@ -201,10 +221,11 @@ export class InventoryPlatformLinksService {
     const ids = [...new Set(platformBatchIds.filter(Boolean))];
     const out = new Map<string, number | null>();
     if (!ids.length) return out;
-    const rows = await this.dataSource.query(
-      `SELECT platform_id, unit_cost FROM inventory_platform_links WHERE kind = 'batch' AND platform_id = ANY($1)`,
-      [ids],
-    );
+    const rows: { platform_id: string; unit_cost: string | number | null }[] =
+      await this.dataSource.query(
+        `SELECT platform_id, unit_cost FROM inventory_platform_links WHERE kind = 'batch' AND platform_id = ANY($1)`,
+        [ids],
+      );
     for (const r of rows) out.set(r.platform_id, r.unit_cost == null ? null : Number(r.unit_cost));
     return out;
   }
@@ -215,7 +236,7 @@ export class InventoryPlatformLinksService {
       `INSERT INTO inventory_platform_links (kind, local_id, platform_id) VALUES ('slot', 0, $1) ON CONFLICT DO NOTHING`,
       [key],
     );
-    const [row] = await this.dataSource.query(
+    const [row]: { id: number | string }[] = await this.dataSource.query(
       `SELECT id FROM inventory_platform_links WHERE kind = 'slot' AND platform_id = $1`,
       [key],
     );
@@ -223,7 +244,7 @@ export class InventoryPlatformLinksService {
   }
 
   async slot(slotId: number): Promise<{ batchId: string; warehouseId: string } | null> {
-    const [row] = await this.dataSource.query(
+    const [row]: { platform_id: string }[] = await this.dataSource.query(
       `SELECT platform_id FROM inventory_platform_links WHERE kind = 'slot' AND id = $1`,
       [slotId],
     );
@@ -240,7 +261,7 @@ export class InventoryPlatformLinksService {
     const ck = `${kind}:l:${localId}`;
     const hit = this.cache.get(ck);
     if (hit) return hit;
-    const [row] = await this.dataSource.query(
+    const [row]: { platform_id: string }[] = await this.dataSource.query(
       'SELECT platform_id FROM inventory_platform_links WHERE kind = $1 AND local_id = $2',
       [kind, localId],
     );
@@ -256,7 +277,7 @@ export class InventoryPlatformLinksService {
     const ck = `${kind}:p:${platformId}`;
     const hit = this.cache.get(ck);
     if (hit) return Number(hit);
-    const [row] = await this.dataSource.query(
+    const [row]: { local_id: number | string }[] = await this.dataSource.query(
       'SELECT local_id FROM inventory_platform_links WHERE kind = $1 AND platform_id = $2',
       [kind, platformId],
     );
@@ -274,7 +295,7 @@ export class InventoryPlatformLinksService {
       'INSERT INTO inventory_platform_links (kind, local_id, platform_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
       [kind, localId, platformId],
     );
-    const [row] = await this.dataSource.query(
+    const [row]: { platform_id: string }[] = await this.dataSource.query(
       'SELECT platform_id FROM inventory_platform_links WHERE kind = $1 AND local_id = $2',
       [kind, localId],
     );

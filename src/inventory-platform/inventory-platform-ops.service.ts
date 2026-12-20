@@ -2,7 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { InventoryPlatformOp, PlatformOpKind } from './entities/inventory-platform-op.entity';
-import { InventoryPlatformClient } from './platform-client';
+import { InventoryPlatformClient, PlatformRequestOptions } from './platform-client';
 import { inventoryPending, PlatformError, toHttpException } from './platform-errors';
 
 export interface OpSpec {
@@ -15,13 +15,27 @@ export interface OpSpec {
   context?: Record<string, unknown>;
 }
 
+/** Response of a posted mutation (document endpoints return { document, movements }). */
+export interface PlatformOpResponse {
+  id?: string;
+  document?: { id?: string; documentNo?: string; postedAt?: string } | null;
+  movements?: unknown[];
+}
+
 export interface OpHandler {
   /** Runs inside a transaction that holds the op row FOR UPDATE; apply local effects of a posted document. */
-  finalize(manager: EntityManager, op: InventoryPlatformOp, response: any): Promise<unknown>;
+  finalize(
+    manager: EntityManager,
+    op: InventoryPlatformOp,
+    response: PlatformOpResponse | null | undefined,
+  ): Promise<unknown>;
   /** Runs inside a transaction when the platform rejected the request for good (4xx). Undo local intent. */
   reject?(manager: EntityManager, op: InventoryPlatformOp, error: PlatformError): Promise<void>;
   /** Runs after commit (e.g. refresh read-model). Failures are logged only. */
-  afterCommit?(op: InventoryPlatformOp, response: any): Promise<void>;
+  afterCommit?(
+    op: InventoryPlatformOp,
+    response: PlatformOpResponse | null | undefined,
+  ): Promise<void>;
   /** Maps platform INSUFFICIENT_STOCK lines back to local ids for the error body. */
   resolveLine?: Parameters<typeof toHttpException>[1];
 }
@@ -73,7 +87,7 @@ export class InventoryPlatformOpsService {
 
   /** Pending op for a local reference (used to block conflicting actions, e.g. cancelling an order being shipped). */
   async hasPending(manager: EntityManager, kind: PlatformOpKind, localRef: string | number) {
-    const [row] = await manager.query(
+    const [row]: unknown[] = await manager.query(
       `SELECT 1 FROM inventory_platform_ops WHERE kind = $1 AND local_ref = $2 AND status IN ('PENDING','NEEDS_ATTENTION') LIMIT 1`,
       [kind, String(localRef)],
     );
@@ -153,14 +167,16 @@ export class InventoryPlatformOpsService {
     const handler = this.handlers.get(op.kind);
     if (!handler) throw new Error(`No inventory op handler for kind ${op.kind}`);
 
-    let response: any;
+    let response: PlatformOpResponse | null | undefined;
     try {
-      response = await (op.method === 'PATCH' ? this.client.patch : this.client.post).call(
-        this.client,
-        op.path,
-        op.payload,
-        { idempotencyKey: op.opKey, actorId: (op.context?.actorId as string | undefined) ?? null },
-      );
+      const opts: PlatformRequestOptions = {
+        idempotencyKey: op.opKey,
+        actorId: (op.context?.actorId as string | undefined) ?? null,
+      };
+      response =
+        op.method === 'PATCH'
+          ? await this.client.patch<PlatformOpResponse | null>(op.path, op.payload, opts)
+          : await this.client.post<PlatformOpResponse | null>(op.path, op.payload, opts);
     } catch (e) {
       const err =
         e instanceof PlatformError

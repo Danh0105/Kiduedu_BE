@@ -14,9 +14,17 @@ import {
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
+import type { AuthRequest } from 'src/common/auth/auth-request';
 import { TagsService } from './tags.service';
+import {
+  CreateTagDto,
+  ListTagsQueryDto,
+  MergeTagDto,
+  SplitTagDto,
+  UpdateTagDto,
+} from './dto/tag.dto';
 
-const actor = (req: any): number | null => {
+const actor = (req: AuthRequest): number | null => {
   const id = Number(req?.user?.user_id);
   return Number.isInteger(id) ? id : null;
 };
@@ -31,8 +39,8 @@ export class TagsController {
 
   /** status: 1 (mặc định) | 0 | all */
   @Get()
-  list(@Query('q') q?: string, @Query('status') status?: string) {
-    return this.service.list(q, status);
+  list(@Query() query: ListTagsQueryDto) {
+    return this.service.list(query.q, query.status);
   }
 
   @Get(':id')
@@ -44,8 +52,8 @@ export class TagsController {
   @Post()
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  create(@Body('name') name: unknown, @Req() req) {
-    return this.service.create(name, actor(req));
+  create(@Body() body: CreateTagDto, @Req() req: AuthRequest) {
+    return this.service.create(body.name, actor(req));
   }
 
   /** body { name?, status? } */
@@ -54,10 +62,10 @@ export class TagsController {
   @Permissions('product.attribute.manage')
   update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { name?: string; status?: number },
-    @Req() req,
+    @Body() body: UpdateTagDto,
+    @Req() req: AuthRequest,
   ) {
-    return this.service.update(id, body ?? {}, actor(req));
+    return this.service.update(id, body, actor(req));
   }
 
   @Delete(':id')
@@ -71,15 +79,15 @@ export class TagsController {
   @Post(':id/merge')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  merge(@Param('id', ParseIntPipe) id: number, @Body('targetId') targetId: unknown) {
-    return this.service.merge(id, Number(targetId));
+  merge(@Param('id', ParseIntPipe) id: number, @Body() body: MergeTagDto) {
+    return this.service.merge(id, body.targetId);
   }
 
   /** body { names?: string[] } — bỏ trống thì tách tên hiện tại theo dấu phẩy. */
   @Post(':id/split')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('product.attribute.manage')
-  split(@Param('id', ParseIntPipe) id: number, @Body('names') names: unknown, @Req() req) {
-    return this.service.split(id, names, actor(req));
+  split(@Param('id', ParseIntPipe) id: number, @Body() body: SplitTagDto, @Req() req: AuthRequest) {
+    return this.service.split(id, body.names, actor(req));
   }
 }

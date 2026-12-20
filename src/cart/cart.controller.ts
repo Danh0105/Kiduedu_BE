@@ -12,7 +12,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import type { AuthRequest } from 'src/common/auth/auth-request';
 import { AuthUser, actorId, isAdmin } from 'src/common/auth/ownership';
+import { AddCartItemDto, UpdateCartItemDto } from './dto/cart-item.dto';
 import { CartService } from './cart.service';
 
 /** Giỏ hàng theo SKU (product_detail_id). Chỉ chủ giỏ (hoặc admin) được đọc/sửa. */
@@ -27,7 +29,7 @@ export class CartController {
   }
 
   @Get(':userId')
-  getCart(@Param('userId', ParseIntPipe) userId: number, @Req() req) {
+  getCart(@Param('userId', ParseIntPipe) userId: number, @Req() req: AuthRequest) {
     this.own(req, userId);
     return this.cartService.getCartByUser(userId);
   }
@@ -36,14 +38,14 @@ export class CartController {
   @Post(':userId/items')
   addItem(
     @Param('userId', ParseIntPipe) userId: number,
-    @Body() body: { productDetailId?: number; variantId?: number; quantity: number },
-    @Req() req,
+    @Body() body: AddCartItemDto,
+    @Req() req: AuthRequest,
   ) {
     this.own(req, userId);
     return this.cartService.addItem(
       userId,
-      Number(body?.productDetailId ?? body?.variantId),
-      Number(body?.quantity ?? 1),
+      Number(body.productDetailId ?? body.variantId),
+      body.quantity ?? 1,
     );
   }
 
@@ -51,15 +53,15 @@ export class CartController {
   updateItem(
     @Param('userId', ParseIntPipe) userId: number,
     @Param('productDetailId', ParseIntPipe) productDetailId: number,
-    @Body() body: { quantity: number },
-    @Req() req,
+    @Body() body: UpdateCartItemDto,
+    @Req() req: AuthRequest,
   ) {
     this.own(req, userId);
-    return this.cartService.updateItem(userId, productDetailId, Number(body?.quantity));
+    return this.cartService.updateItem(userId, productDetailId, body.quantity);
   }
 
   @Delete(':userId/clear')
-  clearCart(@Param('userId', ParseIntPipe) userId: number, @Req() req) {
+  clearCart(@Param('userId', ParseIntPipe) userId: number, @Req() req: AuthRequest) {
     this.own(req, userId);
     return this.cartService.clearCart(userId);
   }
@@ -68,7 +70,7 @@ export class CartController {
   removeItem(
     @Param('userId', ParseIntPipe) userId: number,
     @Param('productDetailId', ParseIntPipe) productDetailId: number,
-    @Req() req,
+    @Req() req: AuthRequest,
   ) {
     this.own(req, userId);
     return this.cartService.removeItem(userId, productDetailId);

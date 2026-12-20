@@ -20,6 +20,8 @@ export interface PromotionLine {
   productDetailId: number;
   productId: number;
   categoryId: number | null;
+  /** Danh mục của dòng hàng và mọi danh mục cha của nó (KM theo danh mục áp cho cả nhánh con). */
+  categoryIds?: number[];
   amount: number;
 }
 
@@ -33,7 +35,7 @@ export function lineMatches(promo: Pick<PromotionLike, 'type' | 'refId'>, line: 
     case 'PRODUCT':
       return line.productId === ref;
     case 'CATEGORY':
-      return line.categoryId === ref;
+      return line.categoryIds ? line.categoryIds.includes(ref) : line.categoryId === ref;
     default:
       return false;
   }

@@ -1,19 +1,6 @@
 import { Controller, Get, Post, Body } from '@nestjs/common';
 import { FeedbackService } from './feedback.service';
-import { IsEmail, IsNotEmpty, Length } from 'class-validator';
-
-class CreateFeedbackDto {
-  @IsNotEmpty()
-  @Length(2, 100)
-  name: string;
-
-  @IsEmail()
-  email: string;
-
-  @IsNotEmpty()
-  @Length(5, 1000)
-  message: string;
-}
+import { CreateFeedbackDto } from './dto/create-feedback.dto';
 
 @Controller('feedback')
 export class FeedbackController {

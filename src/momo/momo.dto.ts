@@ -1,5 +1,23 @@
-import { IsString, IsNumber, IsOptional, IsArray, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+
+/** POST /momo/create-payment — số tiền lấy từ đơn; amount / items của FE cũ bị bỏ qua. */
+export class CreateMomoPaymentDto {
+  @Type(() => Number)
+  @IsInt({ message: 'Mã đơn hàng không hợp lệ' })
+  @Min(1, { message: 'Mã đơn hàng không hợp lệ' })
+  @Max(Number.MAX_SAFE_INTEGER)
+  orderId: number;
+}
 
 class PromotionInfoDto {
   @IsNumber()

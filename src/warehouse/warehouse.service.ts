@@ -9,6 +9,9 @@ import { Repository } from 'typeorm';
 import { Warehouse } from './warehouse.entity';
 import { QueryFailedError } from 'typeorm';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+
+/** Fields a client may set on a warehouse (see dto/warehouse.dto.ts). */
+type WarehouseInput = Partial<Pick<Warehouse, 'warehouseCode' | 'warehouseName' | 'address'>>;
 @Injectable()
 export class WarehouseService {
   constructor(
@@ -17,17 +20,16 @@ export class WarehouseService {
     private readonly platform: InventoryPlatformService,
   ) {}
 
-  async create(data: Partial<Warehouse>): Promise<Warehouse> {
+  async create(data: WarehouseInput): Promise<Warehouse> {
     let saved: Warehouse;
     try {
       const warehouse = this.warehouseRepo.create(data);
       saved = await this.warehouseRepo.save(warehouse);
     } catch (error) {
       if (error instanceof QueryFailedError) {
-        const pgError: any = error;
-
-        // duplicate key
-        if (pgError.code === '23505') {
+        // duplicate key (TypeORM copies the pg error fields onto QueryFailedError)
+        const code = (error as QueryFailedError & { code?: string }).code;
+        if (code === '23505') {
           throw new ConflictException('Warehouse code already exists');
         }
       }
@@ -63,7 +65,7 @@ export class WarehouseService {
     return warehouse;
   }
 
-  async update(id: number, data: Partial<Warehouse>): Promise<Warehouse> {
+  async update(id: number, data: WarehouseInput): Promise<Warehouse> {
     const warehouse = await this.findOne(id);
 
     Object.assign(warehouse, data);

@@ -6,6 +6,19 @@ import { join } from 'path';
 import { Participant } from './participant.entity';
 import { v4 as uuidv4 } from 'uuid';
 import { EmailQueueService } from 'src/email/email.queue.service';
+import { CreateParticipantDto } from './dto/create-participant.dto';
+import type { ParticipantImportRow } from './dto/participant-import-row';
+
+/** Ô Excel → chuỗi đã trim (null nếu trống), giữ cách xử lý cũ `x ? x.toString().trim() : null`. */
+function cellText(value: unknown): string | null {
+  if (value === null || value === undefined || value === '' || value === 0 || value === false) {
+    return null;
+  }
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value).trim();
+  if (value instanceof Date) return value.toString().trim();
+  return JSON.stringify(value).trim();
+}
 @Injectable()
 export class ParticipantsService {
   constructor(
@@ -13,7 +26,7 @@ export class ParticipantsService {
     private readonly repo: Repository<Participant>,
     private readonly emailQueueService: EmailQueueService,
   ) {}
-  async createOne(dto: any) {
+  async createOne(dto: CreateParticipantDto) {
     console.log(dto);
 
     const participant = this.repo.create({
@@ -73,25 +86,27 @@ export class ParticipantsService {
     return this.getRemaining();
   }
 
-  async importFromFile(rows: any[]) {
+  async importFromFile(rows: ParticipantImportRow[]) {
     const entities: Participant[] = [];
 
     for (const row of rows) {
-      if (!row.fullName || !row.email) continue;
+      const fullName = cellText(row.fullName);
+      const rawEmail = cellText(row.email);
+      if (fullName === null || rawEmail === null) continue;
 
-      const email = row.email.toString().trim().toLowerCase();
+      const email = rawEmail.toLowerCase();
 
       const exists = await this.repo.findOne({ where: { email } });
       if (exists) continue;
 
       entities.push(
         this.repo.create({
-          fullName: row.fullName.trim(),
+          fullName,
           email,
           qrCode: uuidv4(),
-          department: row.department ? row.department.toString().trim() : null,
-          position: row.position ? row.position.toString().trim() : null,
-          guestType: row.guestType ? row.guestType.toString().trim() : null,
+          department: cellText(row.department),
+          position: cellText(row.position),
+          guestType: cellText(row.guestType),
         }),
       );
     }

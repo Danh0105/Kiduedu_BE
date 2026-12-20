@@ -8,12 +8,14 @@ import {
   Delete,
   UseGuards,
   ConflictException,
+  ParseIntPipe,
   Query,
 } from '@nestjs/common';
 
 import { InventoryBatchService } from './inventory-batch.service';
 import { CreateInventoryBatchDto } from './dto/create-inventory-batch.dto';
 import { UpdateInventoryBatchDto } from './dto/update-inventory-batch.dto';
+import { SearchBatchesQueryDto } from './dto/search-batches-query.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
@@ -56,35 +58,35 @@ export class InventoryBatchController {
   /** Tìm lô theo số lô / tên sản phẩm (truy xuất). Khai báo trước ':id'. */
   @Get('search')
   @Permissions('inventory.read')
-  search(@Query('q') q: string) {
-    return this.warehouseOps.searchBatches(q);
+  search(@Query() query: SearchBatchesQueryDto) {
+    return this.warehouseOps.searchBatches(query.q ?? '');
   }
 
   @Get(':id')
   @Permissions('inventory.read')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.service.findOne(id);
   }
 
   @Patch(':id')
   @Permissions('inventory.create')
-  update(@Param('id') id: string, @Body() dto: UpdateInventoryBatchDto) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInventoryBatchDto) {
     this.assertWritable();
-    return this.service.update(+id, dto);
+    return this.service.update(id, dto);
   }
 
   @Delete(':id')
   @Permissions('inventory.create')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseIntPipe) id: number) {
     this.assertWritable();
-    return this.service.remove(+id);
+    return this.service.remove(id);
   }
 
   // 🔥 API cho FIFO
   @Get('variant/:variantId')
   @Permissions('inventory.read')
-  getByVariant(@Param('variantId') variantId: string) {
-    if (this.platform.enabled) return this.platform.availableBatches(+variantId);
-    return this.service.getAvailableBatches(+variantId);
+  getByVariant(@Param('variantId', ParseIntPipe) variantId: number) {
+    if (this.platform.enabled) return this.platform.availableBatches(variantId);
+    return this.service.getAvailableBatches(variantId);
   }
 }

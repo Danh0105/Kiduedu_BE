@@ -33,7 +33,6 @@ import { Image } from '../images/image.entity';
 import { ProductVariant } from '../product-variant/entities/product-variant.entity';
 import { ProductVariantPrice } from '../product-variant-price/entities/product-variant-price.entity';
 import { Attribute } from '../products/entities/attribute.entity';
-import { CategoryAttribute } from '../products/entities/category-attribute.entity';
 import { AttributeOption } from '../products/entities/attribute-option.entity';
 import { ProductDetailAttributeValue } from '../product-details/entities/product-detail-attribute-value.entity';
 import { ProductUnit } from '../product-units/product-unit.entity';
@@ -83,7 +82,6 @@ export const DATABASE_ENTITIES = [
   ProductVariant,
   ProductVariantPrice,
   Attribute,
-  CategoryAttribute,
   AttributeOption,
   ProductDetailAttributeValue,
   ProductUnit,

@@ -47,8 +47,53 @@ interface Doc {
   occurredAt: string;
   note: string | null;
   reversedBy?: { id: string; documentNo: string } | null;
-  lines?: any[];
+  lines?: DocLine[];
   movements?: Movement[];
+}
+interface DocLine {
+  lineNo?: number;
+  sku?: string | null;
+  externalProductId?: string | null;
+  quantity: string;
+  unitCost?: string | null;
+  direction?: string | null;
+  batchId?: string | null;
+}
+interface StocktakeLine {
+  id: string;
+  lineNo: number;
+  sku: string;
+  batchId?: string | null;
+  fromSnapshot?: boolean;
+  systemQuantity?: string | null;
+  countedQuantity?: string | null;
+  difference?: string | null;
+}
+interface Stocktake {
+  id: string;
+  stocktakeNo: string;
+  status: string;
+  warehouseId: string;
+  freezeMode: string;
+  scopeType: string;
+  note?: string | null;
+  createdAt: string;
+  snapshotAt?: string | null;
+  submittedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  adjustmentDocumentId?: string | null;
+  summary?: Record<string, unknown> | null;
+  lines?: StocktakeLine[];
+}
+interface OrderRow {
+  order_id: number | string;
+  status: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+  full_name: string | null;
+  phone_number: string | null;
+  email: string | null;
 }
 interface Movement {
   documentId: string;
@@ -82,6 +127,19 @@ export interface OpActor {
   id: number | null;
   permissions: string[];
 }
+export interface StocktakeCountInput {
+  lineId?: string;
+  productDetailId?: number;
+  batchId?: string;
+  countedQuantity: number;
+}
+/** Thân request cho stocktakeAction (counts | complete: note | cancel: reason). */
+export interface StocktakeActionBody {
+  counts?: StocktakeCountInput[];
+  note?: string;
+  reason?: string;
+}
+type BatchSource = Awaited<ReturnType<WarehouseOpsService['batchSource']>>;
 type Page<T> = { data: T[]; page?: { nextCursor?: string | null; hasMore?: boolean } };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -293,7 +351,7 @@ export class WarehouseOpsService {
     const itemIds: string[] = [];
     for (const id of ids) itemIds.push(await this.links.ensureVariant(id));
     const st = await this.call(() =>
-      this.client.post<any>(
+      this.client.post<{ id: string }>(
         '/v1/stocktakes',
         {
           warehouseId,
@@ -314,7 +372,7 @@ export class WarehouseOpsService {
       ? await this.links.ensureWarehouse(Number(q.warehouseId))
       : null;
     const res = await this.call(() =>
-      this.client.get<Page<any>>('/v1/stocktakes', {
+      this.client.get<Page<Stocktake>>('/v1/stocktakes', {
         warehouseId: whPlatform ?? undefined,
         status: q.status || undefined,
         cursor: q.cursor || undefined,
@@ -331,14 +389,14 @@ export class WarehouseOpsService {
   async getStocktake(id: string, actor: OpActor) {
     this.assertEnabled();
     assertUuid(id, 'Mã phiếu kiểm kê');
-    const st = await this.call(() => this.client.get<any>(`/v1/stocktakes/${id}`));
+    const st = await this.call(() => this.client.get<Stocktake>(`/v1/stocktakes/${id}`));
     return this.stocktakeView(st, actor);
   }
 
   async stocktakeAction(
     id: string,
     action: 'start' | 'counts' | 'submit' | 'complete' | 'cancel',
-    body: any,
+    body: StocktakeActionBody,
     actor: OpActor,
     idempotencyKey?: string,
   ) {
@@ -375,7 +433,7 @@ export class WarehouseOpsService {
       payload = body?.reason ? { reason: String(body.reason).slice(0, 64) } : {};
     }
     const res = await this.call(() =>
-      this.client.post<any>(`/v1/stocktakes/${id}/${action}`, payload, {
+      this.client.post<{ movements?: Movement[] }>(`/v1/stocktakes/${id}/${action}`, payload, {
         idempotencyKey: this.key(`stocktake-${action}`, idempotencyKey),
         actorId: actor.id ?? undefined,
       }),
@@ -572,7 +630,7 @@ export class WarehouseOpsService {
           r.batchId,
           await this.call(() => this.client.get<Batch>(`/v1/batches/${r.batchId}`)),
         );
-    const sources = new Map<string, any>();
+    const sources = new Map<string, BatchSource>();
     for (const [bid, b] of batches) sources.set(bid, await this.batchSource(b));
 
     const items: { product_detail_id: number; quantity: number }[] = await this.dataSource.query(
@@ -734,7 +792,11 @@ export class WarehouseOpsService {
     const list = [...new Set(ids.filter((x): x is number => Number.isInteger(x)))];
     const out = new Map<number, { productName: string | null; detailName: string | null }>();
     if (!list.length) return out;
-    const rows = await this.dataSource.query(
+    const rows: {
+      product_detail_id: number | string;
+      detail_name: string | null;
+      product_name: string | null;
+    }[] = await this.dataSource.query(
       `SELECT d.product_detail_id, d.name AS detail_name, p.product_name FROM product_details d
          LEFT JOIN products p ON p.product_id = d.product_id WHERE d.product_detail_id = ANY($1)`,
       [list],
@@ -768,13 +830,22 @@ export class WarehouseOpsService {
 
   /** Nguồn nhập của lô: dòng phiếu nhập (link meta hoặc số lô RI-<id>) → phiếu → NCC. */
   private async batchSource(batch: Batch) {
-    const [link] = await this.dataSource.query(
+    const [link]: { receipt_item_id: string | null }[] = await this.dataSource.query(
       `SELECT meta->>'receiptItemId' AS receipt_item_id FROM inventory_platform_links WHERE kind = 'batch' AND platform_id = $1`,
       [batch.id],
     );
     const itemId = Number(link?.receipt_item_id) || receiptItemIdOfBatch(batch.batchNumber);
     if (!itemId) return null;
-    const [r] = await this.dataSource.query(
+    const [r]: {
+      item_id: number;
+      quantity: number | string;
+      unit_cost: string | null;
+      receipt_id: number | string;
+      receipt_code: string | null;
+      receipt_date: Date | string | null;
+      supplier_id: string | null;
+      supplier_name: string | null;
+    }[] = await this.dataSource.query(
       `SELECT i.item_id, i.quantity, i.unit_cost, r.receipt_id, r.receipt_code, r.receipt_date, s.supplier_id, s.supplier_name
          FROM inventory_receipt_items i JOIN inventory_receipts r ON r.receipt_id = i.receipt_id
          LEFT JOIN suppliers s ON s.supplier_id = r.supplier_id WHERE i.item_id = $1`,
@@ -785,7 +856,7 @@ export class WarehouseOpsService {
       receiptId: Number(r.receipt_id),
       receiptCode: r.receipt_code,
       receivedAt: r.receipt_date,
-      supplierId: (r.supplier_id as string | null) ?? null,
+      supplierId: r.supplier_id ?? null,
       supplierName: r.supplier_name ?? null,
       quantity: Number(r.quantity),
       unitCost: toNum(r.unit_cost),
@@ -794,7 +865,7 @@ export class WarehouseOpsService {
 
   private async orderRows(ids: number[]) {
     if (!ids.length) return [];
-    const rows = await this.dataSource.query(
+    const rows: OrderRow[] = await this.dataSource.query(
       `SELECT o.id AS order_id, o.status, o.created_at, o.updated_at, o.recipient_name AS full_name, o.recipient_phone AS phone_number,
                 COALESCE(c.email, u.email) AS email
          FROM orders o
@@ -802,7 +873,7 @@ export class WarehouseOpsService {
          LEFT JOIN users u ON u.user_id = o.user_id WHERE o.id = ANY($1) ORDER BY o.id`,
       [ids],
     );
-    return rows.map((o: any) => ({
+    return rows.map((o) => ({
       orderId: Number(o.order_id),
       orderCode: `#${o.order_id}`,
       status: o.status,
@@ -813,7 +884,7 @@ export class WarehouseOpsService {
     }));
   }
 
-  private stocktakeHeader(s: any, ctx: Awaited<ReturnType<WarehouseOpsService['context']>>) {
+  private stocktakeHeader(s: Stocktake, ctx: Awaited<ReturnType<WarehouseOpsService['context']>>) {
     return {
       id: s.id,
       stocktakeNo: s.stocktakeNo,
@@ -834,11 +905,11 @@ export class WarehouseOpsService {
     };
   }
 
-  private async stocktakeView(s: any, actor: OpActor) {
+  private async stocktakeView(s: Stocktake, actor: OpActor) {
     const ctx = await this.context();
     const canApprove = actor.permissions.includes('inventory.stocktake.approve');
     const blind = !canApprove;
-    const lines: any[] = s.lines ?? [];
+    const lines: StocktakeLine[] = s.lines ?? [];
     const names = await this.productNames(lines.map((l) => productDetailIdOf(l.sku)));
     const batchNos = await this.batchNumbers(lines.map((l) => l.batchId));
     return {

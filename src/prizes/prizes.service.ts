@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Prize } from './prize.entity';
+import { CreatePrizeDto } from './dto/create-prize.dto';
+import { UpdatePrizeDto } from './dto/update-prize.dto';
 
 @Injectable()
 export class PrizesService {
@@ -10,7 +12,7 @@ export class PrizesService {
     private readonly prizeRepo: Repository<Prize>,
   ) {}
 
-  create(data: Partial<Prize>) {
+  create(data: CreatePrizeDto) {
     const prize = this.prizeRepo.create(data);
     return this.prizeRepo.save(prize);
   }
@@ -25,7 +27,7 @@ export class PrizesService {
     return this.prizeRepo.findOneBy({ id });
   }
 
-  async update(id: number, data: Partial<Prize>) {
+  async update(id: number, data: UpdatePrizeDto) {
     const prize = await this.findOne(id);
     if (!prize) throw new NotFoundException('Prize not found');
 

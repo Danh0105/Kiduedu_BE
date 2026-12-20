@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomerServiceEntity } from './customer-service.entity';
+import { CreateCustomerServiceDto } from './dto/create-customer-service.dto';
+import { UpdateCustomerServiceDto } from './dto/update-customer-service.dto';
 
 @Injectable()
 export class CustomerServiceService {
@@ -20,12 +22,12 @@ export class CustomerServiceService {
     return service;
   }
 
-  async create(data: Partial<CustomerServiceEntity>) {
+  async create(data: CreateCustomerServiceDto) {
     const service = this.csRepo.create(data);
     return await this.csRepo.save(service);
   }
 
-  async update(id: string, data: Partial<CustomerServiceEntity>) {
+  async update(id: string, data: UpdateCustomerServiceDto) {
     const service = await this.findOne(id);
     Object.assign(service, data);
     return await this.csRepo.save(service);

@@ -9,12 +9,14 @@ import {
   ParseIntPipe,
   Post,
   Query,
-  DefaultValuePipe,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { InventoryIssueService } from './inventory-issue.service';
 import { CreateIssueDto } from './dto/create-issue.dto';
+import { IssueQueryDto } from './dto/issue-query.dto';
+import type { AuthRequest } from 'src/common/auth/auth-request';
+import { actorId } from 'src/common/auth/ownership';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
@@ -32,15 +34,15 @@ export class InventoryIssueController {
   async create(
     @Body() dto: CreateIssueDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
-    @Req() req: any,
+    @Req() req: AuthRequest,
   ) {
-    return this.service.create(dto, idempotencyKey, req.user?.user_id ?? null);
+    return this.service.create(dto, idempotencyKey, actorId(req.user));
   }
 
   @Get()
   @Permissions('inventory.read')
-  findAll(@Query('warehouseId', new DefaultValuePipe(0), ParseIntPipe) warehouseId: number) {
-    return this.service.findAll(warehouseId);
+  findAll(@Query() query: IssueQueryDto) {
+    return this.service.findAll(query.warehouseId ?? 0);
   }
 
   @Get(':id')

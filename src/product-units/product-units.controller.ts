@@ -13,7 +13,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { ProductUnitsService } from './product-units.service';
-import type { UnitInput } from './product-units.service';
+import { UnitInputDto } from './dto/unit-input.dto';
 
 /** Đơn vị tính. Đọc công khai; ghi cần quyền unit.manage. */
 @Controller('units')
@@ -33,14 +33,14 @@ export class ProductUnitsController {
   @Post()
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('unit.manage')
-  create(@Body() body: UnitInput) {
+  create(@Body() body: UnitInputDto) {
     return this.service.create(body);
   }
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard, PermissionGuard)
   @Permissions('unit.manage')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body: UnitInput) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: UnitInputDto) {
     return this.service.update(id, body);
   }
 

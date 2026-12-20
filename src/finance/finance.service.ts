@@ -16,6 +16,19 @@ export interface MoneyVoucherRow {
   description: string;
 }
 
+/** Một dòng của CTE v (xem VOUCHERS_CTE). */
+interface VoucherSqlRow {
+  type: MoneyVoucherType;
+  ref_type: 'ORDER' | 'INVENTORY_RECEIPT';
+  ref_id: string;
+  ref_code: string;
+  at: Date | string;
+  amount: string | null;
+  payment_method: string | null;
+  object: string | null;
+  description: string;
+}
+
 /**
  * Thu/chi được suy ra từ dữ liệu sẵn có (không có bảng phiếu riêng):
  * - Phiếu thu (PT): đơn đã thu tiền — payment_status Paid, hoặc đơn COD đã Hoàn tất. Bỏ đơn đã hủy.
@@ -118,14 +131,17 @@ export class FinanceService {
     const { sql, params } = this.where(query, { type, search: query.search });
 
     const [rows, countRows] = await Promise.all([
-      this.dataSource.query(
+      this.dataSource.query<VoucherSqlRow[]>(
         `${VOUCHERS_CTE} SELECT v.* FROM v ${sql} ORDER BY v.at DESC, v.ref_id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, size, (page - 1) * size],
       ),
-      this.dataSource.query(`${VOUCHERS_CTE} SELECT COUNT(*) AS total FROM v ${sql}`, params),
+      this.dataSource.query<{ total: string }[]>(
+        `${VOUCHERS_CTE} SELECT COUNT(*) AS total FROM v ${sql}`,
+        params,
+      ),
     ]);
 
-    const data: MoneyVoucherRow[] = rows.map((r: any) => ({
+    const data: MoneyVoucherRow[] = rows.map((r) => ({
       id: `${r.type}-${r.ref_id}`,
       type: r.type,
       code: `${r.type === 'RECEIPT' ? 'PT' : 'PC'}-${r.ref_code}`,

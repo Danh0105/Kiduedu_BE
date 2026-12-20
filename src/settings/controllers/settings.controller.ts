@@ -4,6 +4,7 @@ import { PermissionGuard } from 'src/auth/permission.guard';
 import { Permissions } from 'src/auth/permissions.decorator';
 import { SettingsService } from '../services/setting-email.service';
 import { Setting } from '../entities/setting-email.entity';
+import { UpsertSettingDto } from '../dto/upsert-setting.dto';
 
 // Holds secrets (e.g. MAIL_PASS): admin only.
 @UseGuards(JwtAuthGuard, PermissionGuard)
@@ -25,8 +26,8 @@ export class SettingsController {
 
   @Put(':key')
   @HttpCode(200)
-  async upsert(@Param('key') key: string, @Body('value') value: string): Promise<Setting> {
+  async upsert(@Param('key') key: string, @Body() body: UpsertSettingDto): Promise<Setting> {
     // You may want to validate keys allowed
-    return this.settingsService.set(key, value);
+    return this.settingsService.set(key, body.value);
   }
 }

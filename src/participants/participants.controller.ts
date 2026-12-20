@@ -13,11 +13,14 @@ import {
 import { ParticipantsService } from './participants.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import * as XLSX from 'xlsx';
+import { CreateParticipantDto } from './dto/create-participant.dto';
+import { CheckinDto } from './dto/checkin.dto';
+import type { ParticipantImportRow } from './dto/participant-import-row';
 @Controller('participants')
 export class ParticipantsController {
   constructor(private readonly service: ParticipantsService) {}
   @Post()
-  create(@Body() body: any) {
+  create(@Body() body: CreateParticipantDto) {
     return this.service.createOne(body);
   }
 
@@ -45,7 +48,7 @@ export class ParticipantsController {
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
 
-    const rows: any[] = XLSX.utils.sheet_to_json(sheet);
+    const rows = XLSX.utils.sheet_to_json<ParticipantImportRow>(sheet);
 
     if (!rows.length) {
       throw new BadRequestException('File rỗng');
@@ -54,17 +57,17 @@ export class ParticipantsController {
     return this.service.importFromFile(rows);
   }
   @Patch(':id/winner')
-  async setWinner(@Param('id') id: number) {
+  async setWinner(@Param('id', ParseIntPipe) id: number) {
     await this.service.markAsWinner(id);
     return { success: true };
   }
 
   @Post('checkin')
-  async checkin(@Body('qrCode') qrCode: string) {
-    return this.service.checkInByQr(qrCode);
+  async checkin(@Body() body: CheckinDto) {
+    return this.service.checkInByQr(body.qrCode);
   }
   @Post(':id/send-invite')
-  async sendInviteEmail(@Param('id') id: number) {
+  async sendInviteEmail(@Param('id', ParseIntPipe) id: number) {
     return this.service.sendInviteEmail(id);
   }
   @Post('send-invite-all')

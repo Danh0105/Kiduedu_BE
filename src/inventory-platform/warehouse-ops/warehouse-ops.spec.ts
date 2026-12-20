@@ -1,5 +1,11 @@
 import { jest } from '@jest/globals';
 import { WarehouseOpsService } from './warehouse-ops.service';
+import type { InventoryPlatformConfig } from '../inventory-platform.config';
+import type { InventoryPlatformClient } from '../platform-client';
+import type { InventoryPlatformLinksService } from '../inventory-platform-links.service';
+import type { InventoryPlatformReadModelService } from '../inventory-platform-read-model.service';
+import type { DocumentNumberService } from '../../common/document-number/document-number.service';
+import type { DataSource } from 'typeorm';
 import {
   dayBoundary,
   decimal,
@@ -14,6 +20,22 @@ import { mergeIssueLines } from '../inventory-platform.service';
 const W1 = '11111111-1111-4111-8111-111111111111';
 const DOC = '22222222-2222-4222-8222-222222222222';
 const ST = '33333333-3333-4333-8333-333333333333';
+
+/** Test doubles only implement what the test touches. */
+const fake = <T>(value: unknown): T => value as T;
+
+const service = (
+  cfg: { enabled: boolean },
+  deps: Partial<Record<'client' | 'links' | 'readModel' | 'ds', unknown>> = {},
+) =>
+  new WarehouseOpsService(
+    fake<InventoryPlatformConfig>(cfg),
+    fake<InventoryPlatformClient>(deps.client ?? {}),
+    fake<InventoryPlatformLinksService>(deps.links ?? {}),
+    fake<InventoryPlatformReadModelService>(deps.readModel ?? {}),
+    fake<DataSource>(deps.ds ?? {}),
+    fake<DocumentNumberService>({}),
+  );
 
 describe('warehouse-ops labels', () => {
   it('maps ids and labels', () => {
@@ -62,7 +84,7 @@ describe('warehouse-ops labels', () => {
 });
 
 describe('WarehouseOpsService', () => {
-  const make = (client: any) => {
+  const make = (client: unknown) => {
     const ds = {
       query: jest.fn(async (sql: string) => {
         if (sql.includes("kind = 'warehouse'"))
@@ -77,14 +99,7 @@ describe('WarehouseOpsService', () => {
       ensureVariant: jest.fn(async () => 'item-1'),
     };
     const readModel = { refresh: jest.fn(async () => undefined) };
-    const svc = new WarehouseOpsService(
-      { enabled: true } as any,
-      client,
-      links as any,
-      readModel as any,
-      ds as any,
-      {} as any,
-    );
+    const svc = service({ enabled: true }, { client, links, readModel, ds });
     return { svc, readModel, links };
   };
 
@@ -123,7 +138,9 @@ describe('WarehouseOpsService', () => {
       warehouseId: 1,
       warehouseName: 'Kho HCM',
     });
-    expect((client.get.mock.calls[0] as unknown[])[1]).toMatchObject({ from: '2026-12-01T00:00:00.000+07:00' });
+    expect((client.get.mock.calls[0] as unknown[])[1]).toMatchObject({
+      from: '2026-12-01T00:00:00.000+07:00',
+    });
   });
 
   it('hides expected quantities for users without approve permission', async () => {
@@ -196,7 +213,11 @@ describe('WarehouseOpsService', () => {
       'k1',
     );
     expect(res).toMatchObject({ documentNo: 'AD-1', typeLabel: 'Điều chỉnh' });
-    const [path, body, opts] = client.post.mock.calls[0] as any[];
+    const [path, body, opts] = client.post.mock.calls[0] as unknown as [
+      string,
+      { lines: Record<string, unknown>[] },
+      { idempotencyKey?: string },
+    ];
     expect(path).toBe('/v1/stock/adjustments');
     expect(body.lines[0]).toMatchObject({
       externalProductId: 'variant:176',
@@ -210,23 +231,23 @@ describe('WarehouseOpsService', () => {
   it('rejects bad reason codes and non-uuid ids', async () => {
     const { svc } = make({});
     await expect(
-      svc.createAdjustment({ warehouseId: 1, reasonCode: 'X', items: [] } as any, {
-        id: 1,
-        permissions: [],
-      }),
+      svc.createAdjustment(
+        fake<Parameters<WarehouseOpsService['createAdjustment']>[0]>({
+          warehouseId: 1,
+          reasonCode: 'X',
+          items: [],
+        }),
+        {
+          id: 1,
+          permissions: [],
+        },
+      ),
     ).rejects.toThrow();
     await expect(svc.getDocument('1; drop')).rejects.toThrow('không hợp lệ');
   });
 
   it('refuses when the platform is disabled', async () => {
-    const svc = new WarehouseOpsService(
-      { enabled: false } as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-    );
+    const svc = service({ enabled: false });
     await expect(svc.listDocuments({})).rejects.toMatchObject({
       response: { code: 'INVENTORY_PLATFORM_DISABLED' },
     });

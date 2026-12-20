@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe } from 
 import { RolesService } from './roles.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { PermissionIdsDto } from '../permission/dto/permission-ids.dto';
 
 @Controller('roles')
 export class RolesController {
@@ -64,11 +65,8 @@ export class RolesController {
        POST /roles/:id/permissions
     =============================== */
   @Post(':id/permissions')
-  addPermissions(
-    @Param('id', ParseIntPipe) roleId: number,
-    @Body('permissionIds') permissionIds: number[],
-  ) {
-    return this.rolesService.addPermissions(roleId, permissionIds);
+  addPermissions(@Param('id', ParseIntPipe) roleId: number, @Body() body: PermissionIdsDto) {
+    return this.rolesService.addPermissions(roleId, body.permissionIds);
   }
 
   /* ===============================
@@ -76,10 +74,7 @@ export class RolesController {
        DELETE /roles/:id/permissions
     =============================== */
   @Delete(':id/permissions')
-  removePermissions(
-    @Param('id', ParseIntPipe) roleId: number,
-    @Body('permissionIds') permissionIds: number[],
-  ) {
-    return this.rolesService.removePermissions(roleId, permissionIds);
+  removePermissions(@Param('id', ParseIntPipe) roleId: number, @Body() body: PermissionIdsDto) {
+    return this.rolesService.removePermissions(roleId, body.permissionIds);
   }
 }

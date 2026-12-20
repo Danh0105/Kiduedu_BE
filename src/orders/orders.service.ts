@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
 
 import { Order, legacyShippingAddress } from './entities/order.entity';
+import type { ConfirmOrderItemDto } from './dto/confirm-order.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { OrderStatus } from './order-status.enum';
 import { canTransition } from './order-transition.rule';
@@ -15,6 +16,18 @@ import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-recei
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 import { ProductVariantInventory } from 'src/inventory/entities/product-variant-inventory.entity';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+/** Lô còn tồn của một SKU (inventory_batches + kho của phiếu nhập). */
+interface BatchStockRow {
+  batch_id: number;
+  unit_cost: string | number;
+  remaining_quantity: number;
+  warehouse_id: number | null;
+}
+
+export interface AvailableBatchRow extends BatchStockRow {
+  warehouse_name: string | null;
+}
+
 /** Giá vốn ('cost' trong product_detail_prices) có hiệu lực tại ngày đặt của đơn o, dòng oi. */
 const COST_AT_ORDER_DATE = `
   LEFT JOIN LATERAL (
@@ -467,21 +480,26 @@ export class OrdersService {
         `COUNT(CASE WHEN o.status = 'Completed' THEN 1 END) as "completedOrders"`,
         'SUM(o.discount_amount) as "totalDiscount"',
       ])
-      .getRawOne();
+      .getRawOne<{
+        totalOrders: string | null;
+        totalRevenue: string | null;
+        completedOrders: string | null;
+        totalDiscount: string | null;
+      }>();
 
-    const totalOrders = Number(result.totalOrders || 0);
-    const completedOrders = Number(result.completedOrders || 0);
+    const totalOrders = Number(result?.totalOrders || 0);
+    const completedOrders = Number(result?.completedOrders || 0);
 
     return {
-      totalRevenue: Number(result.totalRevenue || 0),
+      totalRevenue: Number(result?.totalRevenue || 0),
       totalOrders,
       completedOrders,
       successRate: totalOrders === 0 ? 0 : (completedOrders / totalOrders) * 100,
-      totalDiscount: Number(result.totalDiscount || 0),
+      totalDiscount: Number(result?.totalDiscount || 0),
     };
   }
 
-  async revenueByDate(from: string, to: string) {
+  async revenueByDate(from?: string, to?: string) {
     return this.ordersRepo
       .createQueryBuilder('o')
 
@@ -505,7 +523,7 @@ export class OrdersService {
    * Giá bán / giá vốn trung bình theo ngày. Giá vốn = giá 'cost' trong product_detail_prices
    * có hiệu lực tại thời điểm đặt đơn (không lưu trong order_items).
    */
-  async priceChart(from: string, to: string) {
+  async priceChart(from?: string, to?: string) {
     return this.dataSource.query<
       { date: string; avgSellPrice: string | null; avgCostPrice: string | null }[]
     >(
@@ -570,7 +588,7 @@ export class OrdersService {
       .groupBy('o.paymentMethod')
       .getRawMany();
   }
-  async confirmOrder(orderId: number, items: any[]) {
+  async confirmOrder(orderId: number, items: ConfirmOrderItemDto[]) {
     if (this.platform.enabled) return this.platform.confirmOrder(orderId, items);
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestException('Chọn lô cho các sản phẩm trong đơn hàng.');
@@ -633,7 +651,7 @@ export class OrdersService {
         if (!Number.isFinite(lookup) || (useBatchId && (!Number.isInteger(lookup) || lookup < 1))) {
           throw new BadRequestException('Lô hàng đã chọn không hợp lệ.');
         }
-        const [batch] = await manager.query(
+        const [batch]: BatchStockRow[] = await manager.query(
           `SELECT b.batch_id, b.unit_cost, b.remaining_quantity, receipt.warehouse_id
            FROM inventory_batches b
            LEFT JOIN inventory_receipt_items item ON item.item_id = b.receipt_item_id
@@ -756,9 +774,11 @@ export class OrdersService {
       };
     });
   }
-  async getAvailableBatches(variantId: number) {
+  async getAvailableBatches(
+    variantId: number,
+  ): Promise<(AvailableBatchRow | Record<string, unknown>)[]> {
     if (this.platform.enabled) return this.platform.availableBatches(variantId);
-    return this.dataSource.query(
+    return this.dataSource.query<AvailableBatchRow[]>(
       `
       SELECT b.batch_id, b.unit_cost, b.remaining_quantity, receipt.warehouse_id, warehouse.warehouse_name
       FROM inventory_batches b

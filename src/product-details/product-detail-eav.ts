@@ -1,24 +1,22 @@
 import { BadRequestException } from '@nestjs/common';
 import type { AttributeDataType } from 'src/products/entities/attribute.entity';
 
-/** Định nghĩa thuộc tính dùng chung (attributes ⋈ attribute_options), kèm vai trò trong danh mục nếu có (category_attributes). */
+/**
+ * Định nghĩa thuộc tính dùng chung (attributes ⋈ attribute_options).
+ * Thuộc tính kiểu SELECT gắn trên SKU = nhóm option tách SKU (Màu, Size…); tổ hợp các option đó không được trùng trong một sản phẩm.
+ */
 export interface AttrDef {
   attributeId: number;
   code: string;
   name: string;
   dataType: AttributeDataType;
   unit: string | null;
-  isVariantAxis: boolean;
-  isRequired: boolean;
-  isFilterable: boolean;
-  sortOrder: number;
-  groupName: string | null;
   options: { optionId: number; value: string; label: string; status: number }[];
 }
 
 /** Giá trị thuộc tính client gửi lên cho một product detail. */
 export interface AttrInput {
-  attributeId?: number | string;
+  attributeId?: number | string | null;
   code?: string;
   optionId?: number | string | null;
   optionIds?: (number | string)[] | null;
@@ -145,15 +143,10 @@ export function toRows(def: AttrDef, input: AttrInput): ValueRow[] {
   }
 }
 
-/**
- * Kiểm và chuẩn hoá toàn bộ thuộc tính của MỘT product detail.
- * - partial=false: thiếu thuộc tính trục biến thể hoặc bắt buộc → 400.
- * - partial=true (áp dụng thông số chung): chỉ kiểm những thuộc tính được gửi.
- */
+/** Kiểm và chuẩn hoá các thuộc tính client gửi cho MỘT product detail (không có thuộc tính bắt buộc). */
 export function normalizeAttributeValues(
   defs: AttrDef[],
   inputs: AttrInput[] | null | undefined,
-  opts: { partial?: boolean } = {},
 ): ValueRow[] {
   if (inputs != null && !Array.isArray(inputs)) throw bad('attributes phải là mảng');
   const seen = new Set<number>();
@@ -165,58 +158,38 @@ export function normalizeAttributeValues(
     seen.add(def.attributeId);
     rows.push(...toRows(def, input));
   }
-  if (!opts.partial) {
-    const present = new Set(rows.map((r) => r.attributeId));
-    const missing = defs.filter(
-      (d) => (d.isVariantAxis || d.isRequired) && !present.has(d.attributeId),
-    );
-    if (missing.length) {
-      throw bad(`Thiếu thuộc tính: ${missing.map((d) => d.name).join(', ')}`, {
-        missing: missing.map((d) => d.code),
-      });
-    }
-  }
   return rows;
 }
 
-/** Kiểm cấu hình: trục biến thể phải là SELECT. */
-export function assertAxisDefs(defs: AttrDef[]): void {
-  const wrong = defs.filter((d) => d.isVariantAxis && d.dataType !== 'SELECT');
-  if (wrong.length)
-    throw bad(
-      `Thuộc tính trục biến thể phải là kiểu chọn một (SELECT): ${wrong.map((d) => d.name).join(', ')}`,
-    );
+/** Thuộc tính là nhóm option tách SKU khi kiểu SELECT. */
+export const isOptionAttr = (def: Pick<AttrDef, 'dataType'> | undefined) =>
+  def?.dataType === 'SELECT';
+
+/** Các dòng option (SELECT) của một detail, theo thứ tự gửi lên. */
+function optionRows(defs: AttrDef[], rows: Pick<ValueRow, 'attributeId' | 'optionId'>[]) {
+  const byId = new Map(defs.map((d) => [d.attributeId, d]));
+  return rows.filter((r) => r.optionId != null && isOptionAttr(byId.get(r.attributeId)));
 }
 
-/** Chữ ký tổ hợp trục biến thể của một detail (null nếu không có trục hoặc thiếu giá trị trục). */
+/** Chữ ký tổ hợp option của một detail (không phụ thuộc thứ tự); null nếu detail không có option. */
 export function axisSignature(
   defs: AttrDef[],
   rows: Pick<ValueRow, 'attributeId' | 'optionId'>[],
 ): string | null {
-  const axes = defs.filter((d) => d.isVariantAxis).sort((a, b) => a.attributeId - b.attributeId);
-  if (!axes.length) return null;
-  const parts: string[] = [];
-  for (const a of axes) {
-    const r = rows.find((x) => x.attributeId === a.attributeId && x.optionId != null);
-    if (!r) return null;
-    parts.push(`${a.attributeId}:${r.optionId}`);
-  }
-  return parts.join('|');
+  const parts = optionRows(defs, rows)
+    .map((r) => `${r.attributeId}:${r.optionId}`)
+    .sort();
+  return parts.length ? parts.join('|') : null;
 }
 
-/** Tên tự sinh từ nhãn các trục theo thứ tự hiển thị, vd "Đỏ / M". */
+/** Tên tự sinh từ nhãn các option theo thứ tự gửi lên, vd "Đỏ / M". */
 export function buildDetailName(
   defs: AttrDef[],
   rows: Pick<ValueRow, 'attributeId' | 'optionId'>[],
 ): string | null {
-  const axes = defs
-    .filter((d) => d.isVariantAxis)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.attributeId - b.attributeId);
-  const labels = axes
-    .map((a) => {
-      const r = rows.find((x) => x.attributeId === a.attributeId && x.optionId != null);
-      return r ? a.options.find((o) => o.optionId === r.optionId)?.label : undefined;
-    })
+  const byId = new Map(defs.map((d) => [d.attributeId, d]));
+  const labels = optionRows(defs, rows)
+    .map((r) => byId.get(r.attributeId)?.options.find((o) => o.optionId === r.optionId)?.label)
     .filter((l): l is string => Boolean(l));
   return labels.length ? labels.join(' / ') : null;
 }

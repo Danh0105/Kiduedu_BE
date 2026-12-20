@@ -22,7 +22,7 @@ export class InventoryTransfer extends AuditEntity {
   @JoinColumn({ name: 'to_warehouse' })
   toWarehouseRelation: Relation<Warehouse>;
   @Column({ default: 'IN_TRANSIT' }) status: string;
-  @Column({ name: 'received_by_id', type: 'int', nullable: true }) receivedById: number;
+  @Column({ name: 'received_by_id', type: 'int', nullable: true }) receivedById: number | null;
   @Column({ name: 'received_at', type: 'timestamptz', nullable: true }) receivedAt: Date;
   @OneToMany(() => InventoryTransferItem, (i) => i.transfer) items: Relation<
     InventoryTransferItem[]

@@ -64,7 +64,7 @@ export class Product extends AuditEntity {
     select: false,
     nullable: true,
   })
-  searchVec?: any;
+  searchVec?: string | null;
 
   /** 🗂️ Danh mục sản phẩm */
   @ManyToOne(() => Category, (c) => c.products, {

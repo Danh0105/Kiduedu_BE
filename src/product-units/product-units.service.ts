@@ -7,15 +7,9 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { ProductUnit, UNIT_DIMENSIONS, UnitDimension } from './product-unit.entity';
+import type { UnitInputDto } from './dto/unit-input.dto';
 
-export interface UnitInput {
-  code?: string;
-  name?: string;
-  dimension?: string;
-  allowsFraction?: boolean;
-  description?: string | null;
-  status?: number;
-}
+export type UnitInput = UnitInputDto;
 
 @Injectable()
 export class ProductUnitsService {
@@ -34,7 +28,7 @@ export class ProductUnitsService {
     return u;
   }
 
-  private dimension(v: unknown): UnitDimension {
+  private dimension(v: string | undefined): UnitDimension {
     const d = String(v ?? 'COUNT').toUpperCase();
     if (!(UNIT_DIMENSIONS as readonly string[]).includes(d))
       throw new BadRequestException(`dimension phải là ${UNIT_DIMENSIONS.join('/')}`);
@@ -42,7 +36,7 @@ export class ProductUnitsService {
   }
 
   private async used(id: number) {
-    const [r] = await this.ds.query(
+    const [r]: { used: boolean }[] = await this.ds.query(
       'SELECT EXISTS (SELECT 1 FROM product_details WHERE unit_id = $1) AS used',
       [id],
     );

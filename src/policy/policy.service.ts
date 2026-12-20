@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Policy } from './policy.entity';
+import { CreatePolicyDto } from './dto/create-policy.dto';
+import { UpdatePolicyDto } from './dto/update-policy.dto';
 
 @Injectable()
 export class PolicyService {
@@ -20,12 +22,12 @@ export class PolicyService {
     return policy;
   }
 
-  create(data: Partial<Policy>) {
+  create(data: CreatePolicyDto) {
     const policy = this.policyRepository.create(data);
     return this.policyRepository.save(policy);
   }
 
-  async update(id: string, data: Partial<Policy>) {
+  async update(id: string, data: UpdatePolicyDto) {
     await this.policyRepository.update(id, data);
     return this.findOne(id);
   }
