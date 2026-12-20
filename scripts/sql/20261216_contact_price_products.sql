@@ -1,6 +1,6 @@
 -- Chạy bằng role kidoedu_owner (deploy.sh). Thêm 95 sản phẩm "giá liên hệ" (dụng cụ vệ sinh, đồ gia dụng, văn phòng phẩm).
 --  KHÔNG tạo dòng product_detail_prices: không có giá = storefront hiện "Liên hệ", checkout từ chối.
---  Danh mục gốc thiếu thì tạo; slug đã tồn tại thì bỏ qua (chạy lại được). Đơn vị tính mặc định: pcs.
+--  Danh mục gốc thiếu thì tạo; slug đã tồn tại thì bỏ qua (chạy lại được; products.slug không có unique nên kiểm tra bằng NOT EXISTS). Đơn vị tính mặc định: pcs.
 --  products.status = 4 (hiển thị, không gắn cờ mới / nổi bật).
 BEGIN;
 
@@ -116,7 +116,7 @@ WITH created AS (
          (SELECT min(c.category_id) FROM public.categories c
            WHERE c.parent_category_id IS NULL AND lower(btrim(c.category_name)) = lower(i.category_name))
     FROM import_products i
-  ON CONFLICT (slug) DO NOTHING
+   WHERE NOT EXISTS (SELECT 1 FROM public.products p WHERE p.slug = i.slug)
   RETURNING product_id, product_name
 )
 INSERT INTO public.product_details (product_id, name, status, specs, unit_id, tracking_type, allocation_strategy, require_expiry)
