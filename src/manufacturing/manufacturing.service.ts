@@ -36,6 +36,8 @@ export interface ItemView {
   barcode: string | null;
   unit: { code: string; name: string; allowsFraction: boolean } | null;
   isMaterial: boolean;
+  /** Vật tư do R&D đề xuất (null = vật tư thường). Chỉ có ở danh sách chọn (items). */
+  proposal?: { id: number; status: string } | null;
 }
 
 export interface RemoteMaterial {
@@ -114,7 +116,8 @@ export class ManufacturingService {
 
   async items(q: ItemQueryDto) {
     const params: unknown[] = [MATERIAL_CATEGORY_NAME];
-    const where = ['d.deleted_at IS NULL'];
+    // Vật tư đề xuất bị trả lại không còn được chọn.
+    const where = ['d.deleted_at IS NULL', "(mp.status IS NULL OR mp.status <> 'REJECTED')"];
     if (q.kind === 'material') where.push('p.category_id IN (SELECT category_id FROM mat)');
     if (q.keyword?.trim()) {
       params.push('%' + q.keyword.trim().replace(/[\\%_]/g, (c) => '\\' + c) + '%');
@@ -123,17 +126,26 @@ export class ManufacturingService {
       );
     }
     const from = `FROM product_details d JOIN products p ON p.product_id = d.product_id
-      LEFT JOIN product_units u ON u.unit_id = d.unit_id WHERE ${where.join(' AND ')}`;
+      LEFT JOIN product_units u ON u.unit_id = d.unit_id
+      LEFT JOIN material_proposals mp ON mp.product_detail_id = d.product_detail_id WHERE ${where.join(' AND ')}`;
     const [{ total }] = await this.db.query(
       `${MATERIAL_CATEGORIES} SELECT count(*)::int AS total ${from}`,
       params,
     );
     const rows = await this.db.query(
-      `${MATERIAL_CATEGORIES} SELECT ${ITEM_COLUMNS} ${from}
+      `${MATERIAL_CATEGORIES} SELECT ${ITEM_COLUMNS}, mp.id AS proposal_id, mp.status AS proposal_status ${from}
        ORDER BY p.product_name, d.product_detail_id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
       params,
     );
-    return { data: rows.map(itemView), total, page: q.page, limit: q.limit };
+    return {
+      data: rows.map((r: any) => ({
+        ...itemView(r),
+        proposal: r.proposal_id ? { id: Number(r.proposal_id), status: r.proposal_status } : null,
+      })),
+      total,
+      page: q.page,
+      limit: q.limit,
+    };
   }
 
   async list(q: BomListQueryDto) {
@@ -180,18 +192,24 @@ export class ManufacturingService {
     return this.one(await this.client.post<RemoteBom>(`/v1/boms/${enc(id)}/revisions`, {}, actor));
   }
 
+  /** Duyệt công thức R&D đã gửi; ADMIN có thể chỉnh % hao hụt từng dòng (dto.lines) trong cùng bước. */
   async approve(id: string, dto: ApproveBomDto, actor: number) {
     const bom = await this.client.get<RemoteBom>(`/v1/boms/${enc(id)}`);
     // Admin chỉ duyệt công thức R&D đã gửi; không kích hoạt thẳng bản nháp.
     if (bom.status !== 'PENDING_APPROVAL')
       throw new BadRequestException('Chỉ duyệt được công thức đang chờ duyệt');
-    return this.one(
-      await this.client.post<RemoteBom>(
-        `/v1/boms/${enc(id)}/activate`,
-        dto.note ? { note: dto.note } : {},
-        actor,
-      ),
-    );
+    const body = {
+      ...(dto.note ? { note: dto.note } : {}),
+      ...(dto.lines?.length
+        ? {
+            lineAdjustments: dto.lines.map((l) => ({
+              lineNo: l.lineNo,
+              scrapPercent: l.scrapPercent,
+            })),
+          }
+        : {}),
+    };
+    return this.one(await this.client.post<RemoteBom>(`/v1/boms/${enc(id)}/activate`, body, actor));
   }
 
   async reject(id: string, dto: RejectBomDto, actor: number) {
@@ -259,8 +277,10 @@ export class ManufacturingService {
     return { ...res, data: res.data.map((m) => ({ ...m, item: item(m.itemId) })) };
   }
 
-  async createOrder(dto: CreateOrderDto, actor: number) {
+  /** code (tuỳ chọn): mã lệnh cố định, service chặn trùng → gọi lại không tạo lệnh thứ hai. */
+  async createOrder(dto: CreateOrderDto, actor: number, code?: string) {
     const body = {
+      ...(code ? { code } : {}),
       bomId: dto.bomId,
       plannedQuantity: dto.plannedQuantity,
       materialWarehouseId: await this.warehouse(dto.materialWarehouseId),
@@ -418,7 +438,7 @@ export class ManufacturingService {
   }
 
   /** Kiểm phân loại tồn tại (và là vật tư nếu materialOnly). */
-  private async variants(ids: number[], materialOnly: boolean): Promise<Map<number, ItemView>> {
+  async variants(ids: number[], materialOnly: boolean): Promise<Map<number, ItemView>> {
     const rows: any[] = await this.db.query(
       `${MATERIAL_CATEGORIES} SELECT ${ITEM_COLUMNS} FROM product_details d JOIN products p ON p.product_id = d.product_id
        LEFT JOIN product_units u ON u.unit_id = d.unit_id WHERE d.product_detail_id = ANY($2::int[]) AND d.deleted_at IS NULL`,

@@ -218,19 +218,30 @@ describe('phân quyền ManufacturingController', () => {
   it('xem: cả RD, RD_STAFF, ADMIN', () => {
     expect(roles()).toEqual(['RD', 'RD_STAFF', 'ADMIN']);
   });
-  it('công thức và tạo / phát hành lệnh: RD, ADMIN; duyệt: chỉ ADMIN', () => {
+  it('công thức, đề xuất vật tư: RD, ADMIN; lệnh, yêu cầu, duyệt: chỉ ADMIN', () => {
     for (const m of [
       'create',
       'update',
       'submit',
       'revise',
+      'createProposal',
+      'listRequests',
+      'requestSummary',
+    ] as const)
+      expect(roles(m)).toEqual(['RD', 'ADMIN']);
+    for (const m of [
       'createOrder',
       'release',
       'cancel',
+      'approve',
+      'reject',
+      'createRequest',
+      'cancelRequest',
+      'requestCreateOrder',
+      'approveProposal',
+      'rejectProposal',
     ] as const)
-      expect(roles(m)).toEqual(['RD', 'ADMIN']);
-    expect(roles('approve')).toEqual(['ADMIN']);
-    expect(roles('reject')).toEqual(['ADMIN']);
+      expect(roles(m)).toEqual(['ADMIN']);
   });
   it('thực hiện lệnh: dùng quyền mặc định (gồm RD_STAFF)', () => {
     for (const m of ['start', 'finish'] as const) expect(roles(m)).toBeUndefined();

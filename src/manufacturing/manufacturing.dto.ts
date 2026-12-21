@@ -1,7 +1,8 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -100,6 +101,13 @@ export class CreateBomDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(200)
   lines: BomLineDto[];
+
+  /** Lập công thức cho yêu cầu này (manufacturing_requests.id); thành phẩm phải trùng. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  requestId?: number;
 }
 
 export class UpdateBomDto {
@@ -205,6 +213,14 @@ export class ApproveBomDto {
   @IsNotEmpty()
   @MaxLength(2000)
   note?: string;
+
+  /** ADMIN chỉnh % hao hụt từng dòng lúc duyệt (chỉ gửi dòng đổi). */
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => ApproveBomLineDto)
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  lines?: ApproveBomLineDto[];
 }
 
 export class RejectBomDto {
@@ -212,4 +228,142 @@ export class RejectBomDto {
   @IsNotEmpty({ message: 'Cần ghi lý do trả lại' })
   @MaxLength(2000)
   note: string;
+}
+
+export class ApproveBomLineDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  lineNo: number;
+
+  /** % hao hụt mới, 0 ≤ x < 100. */
+  @Matches(/^\d{1,2}(\.\d{1,6})?$/, { message: 'scrapPercent phải từ 0 đến dưới 100' })
+  scrapPercent: string;
+}
+
+// ---------------- yêu cầu lập công thức ----------------
+
+export class CreateRequestDto {
+  /** Thành phẩm (product_details.product_detail_id) chưa có công thức. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  variantId: number;
+
+  @Matches(DECIMAL, { message: 'plannedQuantity phải là số dương, tối đa 6 chữ số thập phân' })
+  plannedQuantity: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  materialWarehouseId: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  outputWarehouseId: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+}
+
+export class RequestListQueryDto {
+  @IsOptional()
+  @IsIn(['WAITING_BOM', 'ORDERED', 'CANCELLED'])
+  status?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+}
+
+export class CancelRequestDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Cần ghi lý do huỷ' })
+  @MaxLength(2000)
+  reason: string;
+}
+
+export class RequestCreateOrderDto {
+  /** Công thức ĐANG ÁP DỤNG; bỏ trống = công thức đã gắn với yêu cầu. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  bomId?: string;
+}
+
+// ---------------- đề xuất vật tư ----------------
+
+/** multipart/form-data (ảnh ở field "image") hoặc JSON. */
+export class CreateMaterialProposalDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Cần nhập tên vật tư' })
+  @MaxLength(255)
+  name: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  unitId: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  specification?: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Cần ghi lý do đề xuất' })
+  @MaxLength(2000)
+  reason: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  referenceUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  supplierReference?: string;
+}
+
+export class ProposalListQueryDto {
+  @IsOptional()
+  @IsIn(['PENDING', 'APPROVED', 'REJECTED'])
+  status?: string;
+
+  /** true = chỉ đề xuất của tôi. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  mine?: boolean;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+}
+
+export class ReviewProposalDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  note?: string;
 }
