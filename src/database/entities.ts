@@ -50,6 +50,8 @@ import { InventoryPlatformLink } from '../inventory-platform/entities/inventory-
 import { InventoryPlatformOp } from '../inventory-platform/entities/inventory-platform-op.entity';
 import { InventoryPlatformOrderAllocation } from '../inventory-platform/entities/inventory-platform-order-allocation.entity';
 
+import { Shipment } from '../shipping/entities/shipment.entity';
+
 export const DATABASE_ENTITIES = [
   AdminActivityLog,
   Banner,
@@ -102,4 +104,5 @@ export const DATABASE_ENTITIES = [
   InventoryPlatformLink,
   InventoryPlatformOp,
   InventoryPlatformOrderAllocation,
+  Shipment,
 ];

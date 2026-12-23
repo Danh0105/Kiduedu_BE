@@ -5,6 +5,7 @@ import type { CustomerAddressService } from 'src/customer-address/customer-addre
 import type { CustomersService } from 'src/customers/customers.service';
 import type { TaxInformationService } from 'src/tax-information/tax-information.service';
 import { Customer, CustomerType } from 'src/customers/entities/customer.entity';
+import type { ShippingQuoteService } from 'src/shipping/shipping-quote.service';
 import type { EmailQueueService } from 'src/email/email.queue.service';
 import type { PaymentMethodsService } from 'src/payment-methods/payment-methods.service';
 import { ProductVariant } from 'src/product-variant/entities/product-variant.entity';
@@ -100,6 +101,7 @@ describe('CheckoutService', () => {
     resolveForOrder: jest.fn(async (..._args: unknown[]): Promise<unknown> => null),
   };
   const emails = { addOrderSuccessNotifyJob: jest.fn(async () => undefined) };
+  const shippingQuotes = { saveEstimate: jest.fn(async () => undefined) };
   const service = new CheckoutService(
     { transaction: (run: (m: EntityManager) => unknown) => run(manager) } as unknown as DataSource,
     customers as unknown as CustomersService,
@@ -107,6 +109,7 @@ describe('CheckoutService', () => {
     { assertEnabled: jest.fn(async () => undefined) } as unknown as PaymentMethodsService,
     emails as unknown as EmailQueueService,
     taxInformation as unknown as TaxInformationService,
+    shippingQuotes as unknown as ShippingQuoteService,
   );
 
   const dto = (extra: Partial<CheckoutDto> = {}): CheckoutDto => ({

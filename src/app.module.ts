@@ -55,6 +55,7 @@ import { CustomerProductsModule } from './customer-products/customer-products.mo
 import { SalesModule } from './sales/sales.module';
 import { ManufacturingModule } from './manufacturing/manufacturing.module';
 import { TaxInformationModule } from './tax-information/tax-information.module';
+import { ShippingModule } from './shipping/shipping.module';
 @Module({
   imports: [
     CacheModule.registerAsync({
@@ -164,6 +165,7 @@ import { TaxInformationModule } from './tax-information/tax-information.module';
     SalesModule,
     ManufacturingModule,
     TaxInformationModule,
+    ShippingModule,
     OrdersModule,
     PaymentMethodsModule,
     FinanceModule,

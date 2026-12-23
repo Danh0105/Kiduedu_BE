@@ -57,6 +57,19 @@ export class Product extends AuditEntity {
   })
   cautionNotes: string[];
 
+  /** Cân nặng (gram) và kích thước (cm) khi đóng gói 1 sản phẩm, dùng tính phí ship. */
+  @Column({ name: 'weight_gram', type: 'int', nullable: true })
+  weightGram?: number | null;
+
+  @Column({ name: 'length_cm', type: 'int', nullable: true })
+  lengthCm?: number | null;
+
+  @Column({ name: 'width_cm', type: 'int', nullable: true })
+  widthCm?: number | null;
+
+  @Column({ name: 'height_cm', type: 'int', nullable: true })
+  heightCm?: number | null;
+
   /** 🔍 Vector tìm kiếm toàn văn (điền qua trigger/materialized column) */
   @Column({
     name: 'search_vec',

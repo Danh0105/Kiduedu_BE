@@ -299,6 +299,10 @@ export class ProductService {
       'longDescription',
       'origin',
       'slug',
+      'weightGram',
+      'lengthCm',
+      'widthCm',
+      'heightCm',
     ] as const)
       if (body[key] !== undefined) Object.assign(data, { [key]: body[key] });
     if (body.product_name !== undefined) data.productName = body.product_name;

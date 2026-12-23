@@ -128,6 +128,10 @@ export class Order extends AppBaseEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   city: string | null;
 
+  /** Phí ship GHN dự kiến lúc đặt; người nhận trả shipper, không nằm trong totalAmount. */
+  @Column({ name: 'shipping_fee_estimate', type: 'int', nullable: true })
+  shippingFeeEstimate: number | null;
+
   // ====== Xuất hoá đơn VAT (bản chụp; invoiceName != null = khách lấy hoá đơn) ======
 
   @Column({ name: 'tax_information_id', type: 'int', nullable: true })

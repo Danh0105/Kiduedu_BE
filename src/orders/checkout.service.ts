@@ -22,6 +22,7 @@ import {
 } from 'src/tax-information/tax-information.service';
 import type { OrderInvoiceDto } from 'src/tax-information/dto/tax-information.dto';
 import { OrderStatus } from './order-status.enum';
+import { ShippingQuoteService } from 'src/shipping/shipping-quote.service';
 import { withItemAlias, withOrderAlias } from './order-response';
 import { currentSellPrice } from 'src/product-details/sell-price';
 
@@ -42,6 +43,7 @@ export class CheckoutService {
     private readonly paymentMethods: PaymentMethodsService,
     private readonly emails: EmailQueueService,
     private readonly taxInformation: TaxInformationService,
+    private readonly shippingQuotes: ShippingQuoteService,
   ) {}
 
   /**
@@ -148,6 +150,14 @@ export class CheckoutService {
         })
         .catch(() => undefined);
     }
+
+    // Chạy nền: GHN chậm hoặc lỗi không được ảnh hưởng tới việc đặt hàng.
+    void this.shippingQuotes
+      .saveEstimate(
+        order,
+        items.map((item) => ({ variantId: item.variantId!, quantity: item.quantity })),
+      )
+      .catch(() => undefined);
 
     return {
       customer: {

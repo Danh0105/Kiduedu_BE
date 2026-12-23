@@ -53,6 +53,12 @@ export class ProductBodyDto {
   /** Bit cờ: 1 = mới, 2 = nổi bật, 4 = hiển thị. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(7) status?: number;
 
+  /** Cân nặng (gram) / kích thước (cm) đóng gói; '' → null (chưa khai báo). Giới hạn theo GHN. */
+  @IsOptional() @ToNullableNumber() @IsInt() @Min(1) @Max(50_000) weightGram?: number | null;
+  @IsOptional() @ToNullableNumber() @IsInt() @Min(1) @Max(200) lengthCm?: number | null;
+  @IsOptional() @ToNullableNumber() @IsInt() @Min(1) @Max(200) widthCm?: number | null;
+  @IsOptional() @ToNullableNumber() @IsInt() @Min(1) @Max(200) heightCm?: number | null;
+
   /** '' / 'null' → null → service báo "Sản phẩm phải thuộc một danh mục". */
   @IsOptional() @ToNullableNumber() @IsInt() @Min(1) categoryId?: number | null;
   @IsOptional() @ToNullableNumber() @IsInt() @Min(1) category_id?: number | null;

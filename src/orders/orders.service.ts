@@ -60,8 +60,9 @@ export class OrdersService {
     id: number,
     nextStatus: OrderStatus,
     adminId: number,
-    req: Request,
+    req?: Request,
   ): Promise<Order> {
+    if (nextStatus === OrderStatus.Cancelled) await this.assertNoActiveShipment(id);
     if (this.platform.enabled) return this.updateStatusPlatform(id, nextStatus, adminId, req);
     let prevStatus: OrderStatus;
 
@@ -127,7 +128,7 @@ export class OrdersService {
     id: number,
     nextStatus: OrderStatus,
     adminId: number,
-    req: Request,
+    req?: Request,
   ): Promise<Order> {
     const current = await this.ordersRepo.findOne({ where: { id } });
     if (!current) throw new NotFoundException('Order not found');
@@ -166,6 +167,15 @@ export class OrdersService {
       where: { id },
       relations: { items: { variant: true } },
     });
+  }
+
+  /** Huỷ đơn khi vận đơn còn chạy thì shipper vẫn tới lấy hàng: phải huỷ vận đơn trước. */
+  private async assertNoActiveShipment(orderId: number) {
+    const active: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM shipments WHERE order_id = $1 AND status <> 'cancel' LIMIT 1`,
+      [orderId],
+    );
+    if (active.length) throw new BadRequestException('Hãy huỷ vận đơn GHN trước khi huỷ đơn hàng');
   }
 
   // ===============================
