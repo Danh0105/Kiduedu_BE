@@ -10,6 +10,8 @@ import {
   Patch,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
   ParseIntPipe,
   Query,
   Req,
@@ -28,7 +30,8 @@ import { OrdersService } from './orders.service';
 import { Public } from '../auth/public.decorator';
 import { CheckoutDto } from './dto/checkout.dto';
 import { CheckoutService } from './checkout.service';
-import { withOrderAlias } from './order-response';
+import { publicOrderView, withOrderAlias } from './order-response';
+import type { MaybeAuthRequest } from 'src/common/auth/auth-request';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import type { Request } from 'express';
 import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
@@ -44,15 +47,21 @@ export class OrdersController {
     private readonly checkoutService: CheckoutService,
     private readonly vending: TcnVendingService,
   ) {}
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('overview')
   getOverview() {
     return this.ordersService.getOverview();
   }
 
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('revenue')
   getRevenue(@Query() { from, to }: OrderRangeQueryDto) {
     return this.ordersService.revenueByDate(from, to);
   }
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('price-chart')
   async getPriceChart(@Query() { from, to }: OrderRangeQueryDto) {
     const data = await this.ordersService.priceChart(from, to);
@@ -62,15 +71,21 @@ export class OrdersController {
       data,
     };
   }
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('profit-by-product')
   getProfitByProduct(@Query() { from, to }: OrderRangeQueryDto) {
     return this.ordersService.profitByProduct(from, to);
   }
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('status')
   getStatusStatistics() {
     return this.ordersService.orderByStatus();
   }
 
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get('payment-method')
   getPaymentMethod() {
     return this.ordersService.paymentMethodStats();
@@ -86,6 +101,8 @@ export class OrdersController {
     );
   }
 
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.read')
   @Get()
   async getOrders(@Query() query: GetOrdersQueryDto) {
     const result = await this.ordersService.findAllPaginated(query.page, query.limit, {
@@ -106,13 +123,22 @@ export class OrdersController {
   }
 
   // ====== LẤY ORDER THEO ID (INT THUẦN) ======
+  // Đơn máy bán hàng dùng token riêng (không phải JWT) nên kiểm tra quyền trong hàm thay vì bằng guard.
+  @UseGuards(OptionalJwtAuthGuard)
   @Get(':id')
-  async findOne(@Param('id', ParseIntPipe) id: number, @Headers('authorization') auth?: string) {
+  async findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: MaybeAuthRequest,
+    @Headers('authorization') auth?: string,
+  ) {
     const vending = await this.vending.byId(id);
     if (vending) {
       this.vending.authorize(auth);
       return this.vending.details(vending);
     }
+    if (!req.user) throw new UnauthorizedException();
+    if (!req.user.permissions?.includes('order.read'))
+      throw new ForbiddenException('Thiếu quyền thao tác');
     return withOrderAlias(await this.ordersService.findOne(id));
   }
 
@@ -133,7 +159,7 @@ export class OrdersController {
       throw new NotFoundException('Order not found');
     }
 
-    return withOrderAlias(order);
+    return publicOrderView(order);
   }
 
   @UseGuards(JwtAuthGuard, PermissionGuard)
@@ -149,6 +175,8 @@ export class OrdersController {
     );
   }
 
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('order.delete')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number): Promise<{ message: string }> {
     await this.ordersService.remove(id);
