@@ -244,7 +244,8 @@ export class InventoryPlatformOpsService {
 
   /** Re-send ops whose lease expired (crash/timeout). Called by the reconciliation loop. */
   async resumeStale(limit = 20): Promise<{ resumed: number; failed: number; flagged: number }> {
-    const claimed: { id: string; created_at: Date }[] = await this.dataSource.query(
+    // UPDATE … RETURNING qua TypeORM trả [rows, số dòng], khác với SELECT / INSERT.
+    const [claimed]: [{ id: string; created_at: Date }[], number] = await this.dataSource.query(
       `UPDATE inventory_platform_ops SET lease_until = now() + ($1 || ' seconds')::interval, updated_at = now()
         WHERE id IN (SELECT id FROM inventory_platform_ops
                       WHERE status = 'PENDING' AND (lease_until IS NULL OR lease_until < now())
