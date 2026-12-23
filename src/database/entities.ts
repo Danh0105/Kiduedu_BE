@@ -1,5 +1,6 @@
 import { AdminActivityLog } from '../admin/admin-activity-log.entity';
 import { Banner } from '../banners/entities/banner.entity';
+import { Brand } from '../brands/entities/brand.entity';
 import { CartItem } from '../cart/entities/cart-item.entity';
 import { Cart } from '../cart/entities/cart.entity';
 import { CustomerAddress } from '../customer-address/entities/customer-address.entity';
@@ -55,6 +56,7 @@ import { Shipment } from '../shipping/entities/shipment.entity';
 export const DATABASE_ENTITIES = [
   AdminActivityLog,
   Banner,
+  Brand,
   CartItem,
   Cart,
   Category,

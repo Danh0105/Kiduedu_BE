@@ -63,6 +63,9 @@ export class ProductBodyDto {
   @IsOptional() @ToNullableNumber() @IsInt() @Min(1) categoryId?: number | null;
   @IsOptional() @ToNullableNumber() @IsInt() @Min(1) category_id?: number | null;
 
+  /** '' / 'null' → bỏ thương hiệu. */
+  @IsOptional() @ToNullableNumber() @IsInt() @Min(1) brandId?: number | null;
+
   @IsOptional() @ToBoolean() @IsBoolean() featured?: boolean;
 
   /** JSON { pdf, video, steps } (chuỗi từ FormData hoặc object). */

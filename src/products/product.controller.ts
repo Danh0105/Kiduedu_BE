@@ -102,6 +102,7 @@ export class ProductController {
   async findAll(@Query() query: GetProductsQueryDto) {
     const result = await this.productService.findAllPaginated(query.page, query.limit, {
       categoryId: query.category_id,
+      brandIds: query.brand_id,
       min_price: query.min,
       max_price: query.max,
       featured: query.featured === 1,
@@ -134,6 +135,7 @@ export class ProductController {
 
     const { items, total } = await this.productService.findAllPaginatedForAdmin(page, limit, {
       categoryId: query.category_id,
+      brandIds: query.brand_id,
       q: query.q,
       status: query.status,
       minPrice: query.min_price,
@@ -173,6 +175,7 @@ export class ProductController {
       limit,
       {
         categoryId: query.category_id,
+        brandIds: query.brand_id,
         q: query.q,
         status: query.status,
         minPrice: query.min_price,

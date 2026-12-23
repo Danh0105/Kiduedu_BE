@@ -26,6 +26,14 @@ export const ToNullableNumber = () =>
     return typeof value === 'string' || typeof value === 'number' ? Number(value) : value;
   });
 
+/** Danh sách id trong query: '1,2' (hoặc lặp tham số) → [1, 2]. */
+export const ToIdList = () =>
+  Transform(({ value }: TransformFnParams): unknown =>
+    value === undefined || value === ''
+      ? undefined
+      : (Array.isArray(value) ? value : String(value).split(',')).map(Number),
+  );
+
 /** Viết hoa chuỗi (enum như trackingType gửi chữ thường vẫn hợp lệ, như service cũ). */
 export const ToUpperCase = () =>
   Transform(({ value }: TransformFnParams): unknown =>

@@ -1,0 +1,4 @@
+BEGIN;
+ALTER TABLE public.products DROP COLUMN IF EXISTS brand_id;
+DROP TABLE IF EXISTS public.brands;
+COMMIT;

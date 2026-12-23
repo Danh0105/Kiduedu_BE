@@ -41,6 +41,11 @@ async function assertCategory(m: EntityManager, categoryId: number | null | unde
   if (!row) throw new BadRequestException('Danh mục không tồn tại');
 }
 
+async function assertBrand(m: EntityManager, brandId: number) {
+  const [row]: unknown[] = await m.query('SELECT 1 FROM brands WHERE id = $1', [brandId]);
+  if (!row) throw new BadRequestException('Thương hiệu không tồn tại');
+}
+
 /** ref_table của ảnh sản phẩm trong bảng images. */
 const PRODUCT_IMAGE_TABLE = 'products';
 
@@ -52,6 +57,7 @@ const ProductStatus = {
 
 interface ProductFilters {
   categoryId?: number;
+  brandIds?: number[];
   min_price?: number;
   max_price?: number;
   minPrice?: number;
@@ -103,6 +109,8 @@ export class ProductService {
     const qb = this.repo
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
+      .leftJoin('p.brand', 'brand')
+      .addSelect(['brand.id', 'brand.name'])
       .leftJoinAndSelect('p.variants', 'variant', 'variant.deletedAt IS NULL')
       .leftJoinAndSelect('variant.prices', 'prices', "prices.priceType <> 'cost'")
       .leftJoinAndSelect('variant.inventory', 'inventory');
@@ -113,6 +121,8 @@ export class ProductService {
       qb.andWhere(`p.categoryId IN (${subtreeIdsSql(':categoryId')})`, {
         categoryId: filters.categoryId,
       });
+    if (filters.brandIds?.length)
+      qb.andWhere('p.brandId IN (:...brandIds)', { brandIds: filters.brandIds });
     if (filters.q) qb.andWhere('p.productName ILIKE :q', { q: `%${filters.q}%` });
     if (filters.createdBy)
       qb.andWhere('p.createdBy = :createdBy', { createdBy: filters.createdBy });
@@ -267,6 +277,7 @@ export class ProductService {
       where: { productId: id },
       relations: {
         category: true,
+        brand: true,
         variants: {
           prices: true,
           inventory: true,
@@ -303,6 +314,7 @@ export class ProductService {
       'lengthCm',
       'widthCm',
       'heightCm',
+      'brandId',
     ] as const)
       if (body[key] !== undefined) Object.assign(data, { [key]: body[key] });
     if (body.product_name !== undefined) data.productName = body.product_name;
@@ -357,6 +369,7 @@ export class ProductService {
     let touched: number[] = [];
     const created = await this.ds.transaction(async (manager) => {
       await assertCategory(manager, fields.categoryId);
+      if (fields.brandId) await assertBrand(manager, fields.brandId);
       const product = await manager.save(manager.create(Product, fields));
       const urls: string[] = [];
       for (const image of images) urls.push(await this.fileUrl(image.file));
@@ -396,6 +409,7 @@ export class ProductService {
       assertOwnerOrAdmin(user, owner?.created_by, 'sản phẩm này');
       const fields = this.productFields(body, product.status);
       if (fields.categoryId) await assertCategory(manager, fields.categoryId);
+      if (fields.brandId) await assertBrand(manager, fields.brandId);
       manager.merge(Product, product, fields);
       if (!product.categoryId) throw new BadRequestException(CATEGORY_REQUIRED);
       await manager.save(product);

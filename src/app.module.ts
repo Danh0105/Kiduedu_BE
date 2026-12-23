@@ -48,6 +48,7 @@ import { DocumentNumberModule } from './common/document-number/document-number.s
 import { ProductDetailsModule } from './product-details/product-details.module';
 import { AttributesModule } from './attributes/attributes.module';
 import { TagsModule } from './tags/tags.module';
+import { BrandsModule } from './brands/brands.module';
 import { ProductUnitsModule } from './product-units/product-units.module';
 import { InventoryPlatformModule } from './inventory-platform/inventory-platform.module';
 import { CustomersModule } from './customers/customers.module';
@@ -190,6 +191,7 @@ import { ShippingModule } from './shipping/shipping.module';
     ProductDetailsModule,
     AttributesModule,
     TagsModule,
+    BrandsModule,
     ProductUnitsModule,
     InventoryPlatformModule,
   ],

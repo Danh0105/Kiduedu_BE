@@ -9,6 +9,7 @@ import {
   RelationId,
 } from 'typeorm';
 import { Category } from '../../categories/entities/category.entity';
+import { Brand } from '../../brands/entities/brand.entity';
 import type { ImageView } from 'src/images/images';
 import type { TagView } from 'src/tags/product-tags';
 import { ProductVariant } from './product-variant.entity';
@@ -91,6 +92,14 @@ export class Product extends AuditEntity {
   @RelationId((p: Product) => p.category)
   @Column({ name: 'category_id', type: 'int', nullable: true })
   categoryId?: number | null;
+
+  /** Thương hiệu; null = chưa khai báo. */
+  @ManyToOne(() => Brand, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'brand_id' })
+  brand?: Relation<Brand | null>;
+
+  @Column({ name: 'brand_id', type: 'int', nullable: true })
+  brandId?: number | null;
 
   /** 🖼️ Ảnh đại diện (thumbnail cho thẻ sản phẩm, đơn hàng, tìm kiếm). Bộ ảnh đầy đủ ở bảng images. */
   @Column({ name: 'image', type: 'text', nullable: true })
