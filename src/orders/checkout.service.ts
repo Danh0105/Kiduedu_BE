@@ -22,6 +22,7 @@ import {
 } from 'src/tax-information/tax-information.service';
 import type { OrderInvoiceDto } from 'src/tax-information/dto/tax-information.dto';
 import { OrderStatus } from './order-status.enum';
+import { backorderDays } from './stock-shortage';
 import { ShippingQuoteService } from 'src/shipping/shipping-quote.service';
 import { withItemAlias, withOrderAlias } from './order-response';
 import { currentSellPrice } from 'src/product-details/sell-price';
@@ -286,6 +287,11 @@ export class CheckoutService {
     const discountAmount = discounts.reduce((sum, value) => sum + value, 0);
     // Sale giới thiệu khách (nếu có) được chốt vào đơn để tính KPI.
     const referral = await m.getRepository(CustomerSale).findOneBy({ customerId: customer.id });
+    // Tính trước khi lưu, để không tự đếm chính đơn này.
+    const extraDays = await backorderDays(
+      m,
+      lines.map((line) => ({ variantId: line.variant.productDetailId, quantity: line.quantity })),
+    );
     const orders = m.getRepository(Order);
     const order = await orders.save(
       orders.create({
@@ -310,6 +316,7 @@ export class CheckoutService {
         status: OrderStatus.Pending,
         paymentMethod: dto.paymentMethod,
         paymentStatus: 'Pending',
+        backorderDays: extraDays,
         promotionId: promotion?.id ?? null,
         saleId: referral?.saleId ?? null,
         createdBy: actorId,

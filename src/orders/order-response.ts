@@ -36,6 +36,8 @@ export function publicOrderView(order: Order) {
     paymentStatus: order.paymentStatus,
     orderDate: order.orderDate,
     createdAt: order.createdAt,
+    backorderDays: order.backorderDays,
+    expectedDeliveryAt: order.expectedDeliveryAt,
     recipientName: lastWord ? `*** ${lastWord}` : null,
     recipientPhone: order.recipientPhone ? `*** ${order.recipientPhone.slice(-3)}` : null,
     fullAddress: [order.ward, order.district, order.city].filter(Boolean).join(', ') || null,

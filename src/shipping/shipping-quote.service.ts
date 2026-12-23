@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { Order } from 'src/orders/entities/order.entity';
+import { addDays, backorderDays } from 'src/orders/stock-shortage';
 import { GhnClient, type Parcel, type Recipient } from './ghn.client';
 
 export interface QuoteLine {
@@ -52,7 +53,22 @@ export class ShippingQuoteService {
     }
   }
 
-  /** Lưu phí dự kiến lên đơn vừa tạo; chạy nền sau khi đặt hàng. */
+  /** Báo phí cho trang thanh toán: ngày giao đã cộng số ngày hẹn thêm khi hết hàng. */
+  async quoteForCheckout(lines: QuoteLine[], to: Recipient) {
+    const [quote, extraDays] = await Promise.all([
+      this.quote(lines, to),
+      backorderDays(this.db, lines),
+    ]);
+    return {
+      ...quote,
+      ...(quote.available
+        ? { expectedDeliveryTime: addDays(quote.expectedDeliveryTime, extraDays) }
+        : {}),
+      backorderDays: extraDays,
+    };
+  }
+
+  /** Lưu phí và ngày giao dự kiến lên đơn vừa tạo; chạy nền sau khi đặt hàng. */
   async saveEstimate(order: Order, lines: QuoteLine[]) {
     const { recipientName, recipientPhone, fullAddress, ward, district, city } = order;
     if (!recipientName || !recipientPhone || !fullAddress || !ward || !district || !city) return;
@@ -65,10 +81,10 @@ export class ShippingQuoteService {
       city,
     });
     if (quote.available)
-      await this.db.query('UPDATE orders SET shipping_fee_estimate = $1 WHERE id = $2', [
-        quote.fee,
-        order.id,
-      ]);
+      await this.db.query(
+        'UPDATE orders SET shipping_fee_estimate = $1, expected_delivery_at = $2 WHERE id = $3',
+        [quote.fee, addDays(quote.expectedDeliveryTime, order.backorderDays), order.id],
+      );
   }
 
   /** Gộp các sản phẩm thành một kiện: xếp chồng theo chiều cao. */

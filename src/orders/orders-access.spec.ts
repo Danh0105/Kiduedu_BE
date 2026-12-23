@@ -96,6 +96,7 @@ describe('quyền truy cập API đơn hàng và vai trò', () => {
   const orderRoutes: [string, string][] = [
     ['GET', '/orders'],
     ['GET', '/orders/overview'],
+    ['GET', '/orders/shortages'],
     ['GET', '/orders/revenue'],
     ['GET', '/orders/price-chart'],
     ['GET', '/orders/profit-by-product'],

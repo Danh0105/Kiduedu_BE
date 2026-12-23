@@ -50,7 +50,7 @@ export class ShippingController {
   @Post('quote')
   quote(@Body() { items, address }: ShippingQuoteDto, @Req() req: Request) {
     this.limiter.consume(req.ip ?? '', 'shipping-quote');
-    return this.quotes.quote(items, {
+    return this.quotes.quoteForCheckout(items, {
       name: address.full_name,
       phone: address.phone_number,
       address: [address.street, address.ward, address.district, address.city].join(', '),

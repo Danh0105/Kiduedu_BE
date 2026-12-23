@@ -132,6 +132,14 @@ export class Order extends AppBaseEntity {
   @Column({ name: 'shipping_fee_estimate', type: 'int', nullable: true })
   shippingFeeEstimate: number | null;
 
+  /** Số ngày hẹn thêm vì lúc đặt không đủ hàng; 0 = đủ hàng. */
+  @Column({ name: 'backorder_days', type: 'int', default: 0 })
+  backorderDays: number;
+
+  /** Ngày giao dự kiến lúc đặt (GHN + backorderDays); null = GHN chưa báo được. */
+  @Column({ name: 'expected_delivery_at', type: 'timestamptz', nullable: true })
+  expectedDeliveryAt: Date | null;
+
   // ====== Xuất hoá đơn VAT (bản chụp; invoiceName != null = khách lấy hoá đơn) ======
 
   @Column({ name: 'tax_information_id', type: 'int', nullable: true })

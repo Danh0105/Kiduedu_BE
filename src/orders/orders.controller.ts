@@ -122,6 +122,14 @@ export class OrdersController {
     };
   }
 
+  /** Hàng còn thiếu của các đơn đang mở, gộp theo SKU (kho xem cuối ngày để nhập một lần). */
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Permissions('inventory.read')
+  @Get('shortages')
+  getShortages() {
+    return this.ordersService.shortages();
+  }
+
   // ====== LẤY ORDER THEO ID (INT THUẦN) ======
   // Đơn máy bán hàng dùng token riêng (không phải JWT) nên kiểm tra quyền trong hàm thay vì bằng guard.
   @UseGuards(OptionalJwtAuthGuard)

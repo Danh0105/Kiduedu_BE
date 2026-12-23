@@ -62,6 +62,7 @@ describe('CheckoutService', () => {
     promotions: { findOne: jest.fn(), save: jest.fn(), findOneBy: jest.fn(async () => null) },
   };
   const manager = {
+    query: jest.fn(async () => []),
     getRepository: (entity: unknown) =>
       entity === ProductVariant
         ? repos.variants

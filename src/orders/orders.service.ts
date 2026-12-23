@@ -16,6 +16,7 @@ import { InventoryReceipt } from 'src/inventory-receipt/entities/inventory-recei
 import { InventoryReceiptItem } from 'src/inventory-receipt/entities/inventory-receipt-item.entity';
 import { ProductVariantInventory } from 'src/inventory/entities/product-variant-inventory.entity';
 import { InventoryPlatformService } from 'src/inventory-platform/inventory-platform.service';
+import { listShortages } from './stock-shortage';
 /** Lô còn tồn của một SKU (inventory_batches + kho của phiếu nhập). */
 interface BatchStockRow {
   batch_id: number;
@@ -479,6 +480,10 @@ export class OrdersService {
         customer: true,
       },
     });
+  }
+
+  shortages() {
+    return listShortages(this.dataSource);
   }
 
   async getOverview() {
