@@ -56,7 +56,7 @@ const ProductStatus = {
 };
 
 interface ProductFilters {
-  categoryId?: number;
+  categoryId?: number | number[];
   brandIds?: number[];
   min_price?: number;
   max_price?: number;
@@ -118,8 +118,8 @@ export class ProductService {
     if (filters.status !== undefined) qb.andWhere('p.status = :status', { status: filters.status });
     if (filters.categoryId)
       // Lọc theo danh mục lấy cả các danh mục con cháu.
-      qb.andWhere(`p.categoryId IN (${subtreeIdsSql(':categoryId')})`, {
-        categoryId: filters.categoryId,
+      qb.andWhere(`p.categoryId IN (${subtreeIdsSql('ANY(:categoryIds)')})`, {
+        categoryIds: [filters.categoryId].flat(),
       });
     if (filters.brandIds?.length)
       qb.andWhere('p.brandId IN (:...brandIds)', { brandIds: filters.brandIds });

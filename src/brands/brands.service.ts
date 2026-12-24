@@ -22,7 +22,7 @@ export class BrandsService {
       `SELECT b.id, b.name, b.status, count(p.product_id)::int AS "productCount"
          FROM brands b
          LEFT JOIN products p ON p.brand_id = b.id AND (p.status & 4) <> 0
-          AND ($1::int IS NULL OR p.category_id IN (${subtreeIdsSql('$1::int')}))
+          AND ($1::int[] IS NULL OR p.category_id IN (${subtreeIdsSql('ANY($1::int[])')}))
         WHERE $2::smallint IS NULL OR b.status = $2::smallint
         GROUP BY b.id
         ORDER BY lower(b.name)`,

@@ -60,6 +60,17 @@ describe('ProductBodyDto (multipart/form-data)', () => {
     expect((await run({ brandId: '3' })).brandId).toBe(3);
   });
 
+  it('GET /products?category_id=1,2 → [1, 2]; một id vẫn chạy; id sai → 400', async () => {
+    const query = (category_id?: string) =>
+      pipe.transform(
+        { category_id },
+        { type: 'query', metatype: GetProductsQueryDto },
+      ) as Promise<GetProductsQueryDto>;
+    expect((await query('14')).category_id).toEqual([14]);
+    expect((await query('14,8')).category_id).toEqual([14, 8]);
+    await expect(query('14,x')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('GET /products?brand_id=1,2 → [1, 2]; id sai → 400', async () => {
     const query = (brand_id?: string) =>
       pipe.transform(

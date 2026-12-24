@@ -5,7 +5,8 @@ import { ToIdList } from './validators';
 export class GetProductsQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page: number = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 20;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) category_id?: number;
+  /** ?category_id=1,2 (gồm cả danh mục con) */
+  @IsOptional() @ToIdList() @IsInt({ each: true }) @Min(1, { each: true }) category_id?: number[];
   /** ?brand_id=1,2 */
   @IsOptional() @ToIdList() @IsInt({ each: true }) @Min(1, { each: true }) brand_id?: number[];
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) min?: number;
